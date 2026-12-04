@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Bookmark, ChevronDown, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { CategoryFilterSidebar } from '../components/CategoryFilterSidebar';
 import { ListingCard } from '../components/ListingCard';
+import { SpotlightBillboard } from '../components/SpotlightBillboard';
 import { CATEGORY_LABEL_MAP, CONDITION_LABEL_MAP, LISTING_SORT_OPTIONS } from '../config/marketplace';
 import { useAuth } from '../context/AuthContext';
 import { useFavorites } from '../hooks/useFavorites';
@@ -17,7 +18,11 @@ import {
   parseSellerFilterParam,
   parseSortOptionParam,
 } from '../lib/listingValidation';
-import { subscribeActiveListings } from '../services/listingsService';
+import {
+  recordSpotlightClick,
+  recordSpotlightImpression,
+  subscribeActiveListings,
+} from '../services/listingsService';
 import { getUserPublicProfile } from '../services/usersService';
 import type {
   Listing,
@@ -497,6 +502,20 @@ export function BrowsePage() {
             </Link>
           </div>
         </section>
+      )}
+
+      {/* Compact Campus Spotlight Billboard right below the search bar */}
+      {isVerified && (
+        <SpotlightBillboard
+          listings={listings}
+          loading={loadingListings}
+          onRecordImpression={(listingId) => {
+            void recordSpotlightImpression(listingId);
+          }}
+          onRecordClick={(listingId) => {
+            void recordSpotlightClick(listingId);
+          }}
+        />
       )}
 
       {/* Marketplace Catalog with Category Filtering Sidebar */}

@@ -9,6 +9,7 @@ import {
   ExternalLink,
   ImageOff,
   MapPin,
+  Megaphone,
   MessageSquare,
   QrCode,
   ShieldCheck,
@@ -539,14 +540,26 @@ export function ListingDetailPage() {
                       Remove
                     </button>
                   </div>
-                  <Link
-                    to={`/listings/${listing.id}/flyer`}
-                    aria-label={`Generate and print QR code flyer for ${listing.title}`}
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
-                  >
-                    <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    Print QR Flyer
-                  </Link>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <Link
+                      to={`/listings/${listing.id}/flyer`}
+                      aria-label={`Generate and print QR code flyer for ${listing.title}`}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
+                    >
+                      <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      Print QR Flyer
+                    </Link>
+                    {listing.status === 'active' && (
+                      <Link
+                        to={`/dashboard?tab=advertising&boost=${listing.id}`}
+                        aria-label={`Boost ${listing.title} in Campus Spotlight`}
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-forest bg-forest-tint hover:bg-forest-border/40 border border-forest-border rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+                      >
+                        <Megaphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        Boost in Spotlight
+                      </Link>
+                    )}
+                  </div>
                 </div>
               )}
 

@@ -17,6 +17,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { CAMPUS_LIBRARY_MEETUP_PRESETS } from '../config/marketplace';
 import type { MapsGroundingPlace } from '../lib/aiValidation';
 import {
   AiApiError,
@@ -28,6 +29,8 @@ import {
 } from '../services/aiClient';
 
 const DEFAULT_CAMPUS_CENTER = { lat: 5.6506, lng: -0.187 };
+const DEFAULT_GROUNDING_QUERY =
+  'Safe daylight public libraries or campus cafes for student meetups nearby';
 
 interface MeetupSpotMarkerProps {
   spot: MeetupSpotRecord;
@@ -115,9 +118,8 @@ export function CampusMapPage() {
   const [spotNotes, setSpotNotes] = useState('');
   const [savingSpot, setSavingSpot] = useState(false);
 
-  const [groundingQuery, setGroundingQuery] = useState(
-    'Safe daylight public libraries or campus cafes for student meetups nearby'
-  );
+  const [groundingQuery, setGroundingQuery] = useState(DEFAULT_GROUNDING_QUERY);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [userLocation, setUserLocation] = useState<{
     latitude: number;
     longitude: number;
@@ -227,20 +229,30 @@ export function CampusMapPage() {
     }
   };
 
-  const handleGroundingSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = groundingQuery.trim();
+  const runGroundingSearch = async (queryText: string, options?: { skipDefaultBias?: boolean }) => {
+    const clean = queryText.trim();
     if (!clean) return;
+
+    const shouldUseDefaultBias =
+      !options?.skipDefaultBias && !userLocation && clean === DEFAULT_GROUNDING_QUERY;
 
     setGroundingLoading(true);
     setError('');
     try {
       const result = await queryMapsGrounding({
         query: clean,
-        latLng: userLocation ?? {
-          latitude: mapCenter.lat,
-          longitude: mapCenter.lng,
-        },
+        ...(options?.skipDefaultBias
+          ? {}
+          : userLocation
+            ? { latLng: userLocation }
+            : shouldUseDefaultBias
+              ? {
+                  latLng: {
+                    latitude: mapCenter.lat,
+                    longitude: mapCenter.lng,
+                  },
+                }
+              : {}),
       });
       setGroundingText(result.text);
       setGroundingPlaces(result.places);
@@ -253,6 +265,18 @@ export function CampusMapPage() {
     } finally {
       setGroundingLoading(false);
     }
+  };
+
+  const handleGroundingSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActivePresetId(null);
+    await runGroundingSearch(groundingQuery);
+  };
+
+  const handlePresetSearch = async (presetId: string, queryText: string) => {
+    setActivePresetId(presetId);
+    setGroundingQuery(queryText);
+    await runGroundingSearch(queryText, { skipDefaultBias: true });
   };
 
   return (
@@ -376,7 +400,7 @@ export function CampusMapPage() {
                   maxLength={120}
                   value={spotName}
                   onChange={(e) => setSpotName(e.target.value)}
-                  placeholder="Spot name (e.g. Balme Library Steps)"
+                  placeholder="Spot name (e.g. USTED Library or Balme Library Steps)"
                   className="px-3 py-2 text-sm text-zinc-900 bg-stone-50 border border-stone-200 rounded-lg"
                 />
                 <input
@@ -479,12 +503,42 @@ export function CampusMapPage() {
             </p>
           </div>
 
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-ink-muted">
+              Campus Library Quick Search
+            </span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick campus library searches">
+              {CAMPUS_LIBRARY_MEETUP_PRESETS.map((preset) => {
+                const isSelected = activePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={groundingLoading}
+                    aria-pressed={isSelected}
+                    onClick={() => void handlePresetSearch(preset.id, preset.groundingQuery)}
+                    className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                      isSelected
+                        ? 'bg-forest text-white border-forest'
+                        : 'bg-alabaster text-ink border-line-strong hover:bg-forest-tint hover:border-forest-border'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <form onSubmit={handleGroundingSearch} className="space-y-2">
             <textarea
               rows={2}
               value={groundingQuery}
-              onChange={(e) => setGroundingQuery(e.target.value)}
-              placeholder="e.g. Safe public study cafes or courier offices near Legon campus..."
+              onChange={(e) => {
+                setGroundingQuery(e.target.value);
+                setActivePresetId(null);
+              }}
+              placeholder="e.g. USTED Library (Kumasi), Balme Library, or KNUST Main Library..."
               className="w-full px-3 py-2 text-sm text-zinc-900 bg-stone-50 border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-900/20"
             />
             <button

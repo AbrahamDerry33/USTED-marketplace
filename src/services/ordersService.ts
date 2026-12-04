@@ -14,8 +14,8 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
-import { db, functions, handleFirestoreError, OperationType, storage } from '../lib/firebase';
+import { db, functions, handleFirestoreError, OperationType } from '../lib/firebase';
+import { uploadImageWithFallback } from '../lib/imageUpload';
 import { isValidFirestoreId, stripHtmlTags } from '../lib/listingValidation';
 import {
   calculateLocalOrderAmounts,
@@ -555,25 +555,11 @@ export async function uploadPaymentReceiptImage(
 
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
   const storagePath = `receipts/${uid}/${orderId}/${Date.now()}_${safeName}`;
-  const storageRef = ref(storage, storagePath);
-  const task = uploadBytesResumable(storageRef, file, {
-    contentType: file.type,
-  });
-
-  return new Promise<string>((resolve, reject) => {
-    task.on(
-      'state_changed',
-      (snap) => {
-        if (onProgress && snap.totalBytes > 0) {
-          onProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100));
-        }
-      },
-      (uploadErr) => reject(uploadErr),
-      async () => {
-        const downloadUrl = await getDownloadURL(task.snapshot.ref);
-        resolve(downloadUrl);
-      }
-    );
+  return uploadImageWithFallback({
+    file,
+    storagePath,
+    purpose: 'receipt',
+    onProgress,
   });
 }
 

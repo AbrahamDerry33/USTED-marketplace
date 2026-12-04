@@ -17,6 +17,7 @@ import {
   stripHtmlTags,
   validateListingForm,
 } from '../listingValidation';
+import { CAMPUS_LIBRARY_MEETUP_PRESETS } from '../../config/marketplace';
 import type { Listing } from '../../types/marketplace';
 
 describe('listingValidation helpers', () => {
@@ -65,11 +66,15 @@ describe('listingValidation helpers', () => {
         priceGhs: '140.00',
         category: 'dorm_essentials',
         condition: 'good',
+        pickupNote: 'USTED Library',
       },
       1
     );
     expect(dormValid.valid).toBe(true);
     expect(dormValid.payload?.category).toBe('dorm_essentials');
+    expect(dormValid.payload?.pickupNote).toBe('USTED Library');
+
+    expect(CAMPUS_LIBRARY_MEETUP_PRESETS.some((p) => p.label === 'USTED Library')).toBe(true);
 
     const invalid = validateListingForm(
       {

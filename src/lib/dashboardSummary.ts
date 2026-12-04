@@ -1,6 +1,6 @@
 import type { FavoriteItem, Listing, Order, OrderStatus } from '../types/marketplace';
 
-export type DashboardTab = 'buyer' | 'seller';
+export type DashboardTab = 'buyer' | 'seller' | 'advertising';
 
 export type BuyerOrderFilter = 'all' | 'active' | 'completed' | 'closed';
 
@@ -106,7 +106,12 @@ function toSafeWholePesewas(value: number): number {
 }
 
 export function parseDashboardTab(raw: string | null | undefined): DashboardTab {
-  return raw?.trim().toLowerCase() === 'seller' ? 'seller' : 'buyer';
+  const normalized = raw?.trim().toLowerCase();
+  if (normalized === 'seller') return 'seller';
+  if (normalized === 'advertising' || normalized === 'boost' || normalized === 'ads') {
+    return 'advertising';
+  }
+  return 'buyer';
 }
 
 export function filterBuyerOrders(orders: Order[], filter: BuyerOrderFilter): Order[] {

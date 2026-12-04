@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { BarChart3, Plus, ShoppingBag } from 'lucide-react';
+import { BarChart3, Megaphone, Plus, ShoppingBag } from 'lucide-react';
+import { AdDashboard } from '../components/AdDashboard';
 import { BuyerDashboard } from '../components/BuyerDashboard';
 import { SellerDashboard } from '../components/SellerDashboard';
 import { VerifiedStudentBadge } from '../components/VerifiedStudentBadge';
@@ -88,21 +89,29 @@ export function DashboardPage() {
     };
   }, [user, isVerified]);
 
+  const preselectedBoostListingId = searchParams.get('boost');
+
   const handleSelectTab = (nextTab: DashboardTab) => {
     if (nextTab === activeTab) return;
     setSearchParams({ tab: nextTab }, { replace: true });
   };
 
+  const tabOrder: DashboardTab[] = ['buyer', 'seller', 'advertising'];
+
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    const currentIndex = tabOrder.indexOf(activeTab);
+    if (event.key === 'ArrowRight') {
       event.preventDefault();
-      handleSelectTab(activeTab === 'buyer' ? 'seller' : 'buyer');
+      handleSelectTab(tabOrder[(currentIndex + 1) % tabOrder.length]);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      handleSelectTab(tabOrder[(currentIndex - 1 + tabOrder.length) % tabOrder.length]);
     } else if (event.key === 'Home') {
       event.preventDefault();
       handleSelectTab('buyer');
     } else if (event.key === 'End') {
       event.preventDefault();
-      handleSelectTab('seller');
+      handleSelectTab('advertising');
     }
   };
 
@@ -131,7 +140,7 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {activeTab === 'seller' ? (
+        {activeTab === 'seller' || activeTab === 'advertising' ? (
           <Link
             to="/sell"
             aria-label="Create a new marketplace listing"
@@ -156,8 +165,8 @@ export function DashboardPage() {
       <div className="w-full sm:w-auto">
         <div
           role="tablist"
-          aria-label="Switch between Buyer Dashboard and Seller Dashboard"
-          className="grid grid-cols-2 w-full sm:w-auto sm:inline-grid p-1 bg-stone-200 rounded-xl gap-1"
+          aria-label="Switch between Buyer Dashboard, Seller Dashboard, and Advertising & Boosts"
+          className="grid grid-cols-3 w-full sm:w-auto sm:inline-grid p-1 bg-stone-200 rounded-xl gap-1"
         >
           <button
             id="dashboard-tab-buyer"
@@ -169,14 +178,14 @@ export function DashboardPage() {
             tabIndex={activeTab === 'buyer' ? 0 : -1}
             onClick={() => handleSelectTab('buyer')}
             onKeyDown={handleTabKeyDown}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2.5 sm:px-5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 sm:px-4 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
               activeTab === 'buyer'
                 ? 'bg-white text-zinc-900 shadow-xs'
                 : 'text-zinc-800 hover:text-zinc-950'
             }`}
           >
             <ShoppingBag className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Buyer Dashboard</span>
+            <span className="truncate">Buyer</span>
           </button>
 
           <button
@@ -189,14 +198,34 @@ export function DashboardPage() {
             tabIndex={activeTab === 'seller' ? 0 : -1}
             onClick={() => handleSelectTab('seller')}
             onKeyDown={handleTabKeyDown}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2.5 sm:px-5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 sm:px-4 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
               activeTab === 'seller'
                 ? 'bg-white text-zinc-900 shadow-xs'
                 : 'text-zinc-800 hover:text-zinc-950'
             }`}
           >
             <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Seller Dashboard</span>
+            <span className="truncate">Seller</span>
+          </button>
+
+          <button
+            id="dashboard-tab-advertising"
+            type="button"
+            role="tab"
+            aria-label="Switch to Advertising and Boosts"
+            aria-selected={activeTab === 'advertising'}
+            aria-controls="dashboard-panel-advertising"
+            tabIndex={activeTab === 'advertising' ? 0 : -1}
+            onClick={() => handleSelectTab('advertising')}
+            onKeyDown={handleTabKeyDown}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 sm:px-4 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
+              activeTab === 'advertising'
+                ? 'bg-white text-zinc-900 shadow-xs'
+                : 'text-zinc-800 hover:text-zinc-950'
+            }`}
+          >
+            <Megaphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">Boost Ads</span>
           </button>
         </div>
       </div>
@@ -239,6 +268,24 @@ export function DashboardPage() {
             error={sellerOrdersError}
             listingsError={listingsError}
             variant="full"
+          />
+        </div>
+      )}
+
+      {/* Advertising & Boosts Tab Panel */}
+      {activeTab === 'advertising' && (
+        <div
+          id="dashboard-panel-advertising"
+          role="tabpanel"
+          aria-labelledby="dashboard-tab-advertising"
+          tabIndex={0}
+          className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-900 rounded-xl"
+        >
+          <AdDashboard
+            listings={myListings}
+            listingsLoading={listingsLoading}
+            listingsError={listingsError}
+            preselectedListingId={preselectedBoostListingId}
           />
         </div>
       )}

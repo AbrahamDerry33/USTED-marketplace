@@ -52,6 +52,7 @@ describe('listingFlyer utilities', () => {
     expect(sanitizeFlyerNote('  <script>x</script>Meet at Balme Library  ')).toBe(
       'xMeet at Balme Library'
     );
+    expect(sanitizeFlyerNote('Pickup at USTED Library')).toBe('Pickup at USTED Library');
     const overlong = 'a'.repeat(FLYER_NOTE_MAX_LENGTH + 40);
     expect(sanitizeFlyerNote(overlong)).toHaveLength(FLYER_NOTE_MAX_LENGTH);
   });

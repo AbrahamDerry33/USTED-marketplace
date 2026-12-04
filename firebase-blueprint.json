@@ -249,6 +249,61 @@
           "enum": ["active", "reserved", "sold", "removed"],
           "description": "Lifecycle status of the listing."
         },
+        "pickupNote": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Optional campus pickup or meetup location note shown on listing and spotlight cards."
+        },
+        "boostTier": {
+          "type": "string",
+          "enum": ["24h_spotlight", "3d_campus", "7d_feature"],
+          "description": "Selected Campus Spotlight boost tier."
+        },
+        "boostStatus": {
+          "type": "string",
+          "enum": ["active", "paused"],
+          "description": "Current seller-controlled visibility state for a boosted listing."
+        },
+        "boostStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the current boost campaign started."
+        },
+        "boostExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when the Campus Spotlight boost expires."
+        },
+        "boostImpressions": {
+          "type": "integer",
+          "description": "Total spotlight billboard impressions recorded for this listing."
+        },
+        "boostClicks": {
+          "type": "integer",
+          "description": "Total spotlight billboard clicks recorded for this listing."
+        },
+        "boostAmountPesewas": {
+          "type": "integer",
+          "description": "Boost fee paid in whole pesewas."
+        },
+        "boostPaymentNetwork": {
+          "type": "string",
+          "enum": ["mtn", "telecel", "at"],
+          "description": "Ghana Mobile Money network used to pay for the boost."
+        },
+        "boostPaymentPhone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 16,
+          "description": "Ghana Mobile Money phone number used for the boost payment."
+        },
+        "boostPaymentReference": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "description": "Mobile Money transaction reference for the boost payment."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

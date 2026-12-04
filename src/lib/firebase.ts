@@ -42,6 +42,10 @@ function createFirestoreInstance(): Firestore {
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+// Prevent Firebase Storage SDK from silently retrying for 10 minutes (default 600s)
+// when a bucket is unreachable or unprovisioned, allowing fast fallback.
+storage.maxUploadRetryTime = 5000;
+storage.maxOperationRetryTime = 5000;
 export const functions = getFunctions(app);
 
 // Initialize App Check when a reCAPTCHA site key is configured

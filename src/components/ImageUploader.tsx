@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { ImagePlus, Trash2 } from 'lucide-react';
 import { MAX_LISTING_IMAGES } from '../config/marketplace';
 import { validateImageFiles } from '../lib/listingValidation';
@@ -11,6 +11,7 @@ interface ImageUploaderProps {
   onRemoveNewFile: (index: number) => void;
   error?: string;
   onError: (msg: string) => void;
+  disabled?: boolean;
 }
 
 export function ImageUploader({
@@ -21,6 +22,7 @@ export function ImageUploader({
   onRemoveNewFile,
   error,
   onError,
+  disabled = false,
 }: ImageUploaderProps) {
   const totalCount = existingUrls.length + newFiles.length;
 
@@ -29,10 +31,18 @@ export function ImageUploader({
     [newFiles]
   );
 
+  useEffect(() => {
+    return () => {
+      for (const preview of newFilePreviews) {
+        URL.revokeObjectURL(preview.url);
+      }
+    };
+  }, [newFilePreviews]);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = Array.from(e.target.files || []);
     e.target.value = '';
-    if (selected.length === 0) return;
+    if (selected.length === 0 || disabled) return;
 
     const validationError = validateImageFiles(selected, totalCount);
     if (validationError) {
@@ -67,9 +77,10 @@ export function ImageUploader({
             />
             <button
               type="button"
+              disabled={disabled}
               onClick={() => onRemoveExisting(idx)}
               aria-label={`Remove existing photo ${idx + 1}`}
-              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-zinc-900/80 text-white flex items-center justify-center hover:bg-zinc-900 transition-colors"
+              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-zinc-900/80 text-white flex items-center justify-center hover:bg-zinc-900 disabled:opacity-50 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -88,9 +99,10 @@ export function ImageUploader({
             />
             <button
               type="button"
+              disabled={disabled}
               onClick={() => onRemoveNewFile(idx)}
               aria-label={`Remove selected photo ${idx + 1}`}
-              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-zinc-900/80 text-white flex items-center justify-center hover:bg-zinc-900 transition-colors"
+              className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-zinc-900/80 text-white flex items-center justify-center hover:bg-zinc-900 disabled:opacity-50 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -100,7 +112,9 @@ export function ImageUploader({
         {totalCount < MAX_LISTING_IMAGES && (
           <label
             htmlFor="listing-images-input"
-            className="aspect-[4/3] rounded-lg border border-dashed border-stone-300 bg-stone-50 hover:bg-stone-100 flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-colors text-zinc-600 p-2 text-center"
+            className={`aspect-[4/3] rounded-lg border border-dashed border-stone-300 bg-stone-50 flex flex-col items-center justify-center gap-1.5 transition-colors text-zinc-600 p-2 text-center ${
+              disabled ? 'opacity-50 cursor-not-allowed' : 'hover:bg-stone-100 cursor-pointer'
+            }`}
           >
             <ImagePlus className="w-5 h-5 text-emerald-900" aria-hidden="true" />
             <span className="text-xs font-medium">Add Photo</span>
@@ -109,6 +123,7 @@ export function ImageUploader({
               type="file"
               accept="image/jpeg,image/png,image/webp"
               multiple
+              disabled={disabled}
               onChange={handleFileChange}
               className="sr-only"
             />

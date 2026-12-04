@@ -16,6 +16,7 @@ import {
   Edit3,
   ImageOff,
   KeyRound,
+  Megaphone,
   Package,
   Plus,
   QrCode,
@@ -1174,6 +1175,14 @@ export function SellerDashboard({
 
           <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
             <Link
+              to="/dashboard?tab=advertising"
+              aria-label="Open Seller Advertising and Boost dashboard"
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
+            >
+              <Megaphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Boost Ads</span>
+            </Link>
+            <Link
               to="/my-listings"
               aria-label="Manage all listings on My Listings page"
               className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-zinc-950 bg-stone-100 hover:bg-stone-200 border border-stone-400 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
@@ -1184,7 +1193,7 @@ export function SellerDashboard({
             <Link
               to="/sell"
               aria-label="Create a new marketplace listing"
-              className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
+              className={`col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
             >
               <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>New Listing</span>

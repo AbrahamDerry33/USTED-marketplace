@@ -144,7 +144,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'sellerId', 'sellerName', 'sellerVerifiedStudent', 'title', 'description',
-          'pricePesewas', 'category', 'condition', 'images', 'status',
+          'pricePesewas', 'category', 'condition', 'images', 'status', 'pickupNote',
+          'boostTier', 'boostStatus', 'boostStartedAt', 'boostExpiresAt',
+          'boostImpressions', 'boostClicks', 'boostAmountPesewas',
+          'boostPaymentNetwork', 'boostPaymentPhone', 'boostPaymentReference',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -163,6 +166,17 @@ service cloud.firestore {
         && (data.images.size() < 4 || isValidImageUrl(data.images[3]))
         && (data.images.size() < 5 || isValidImageUrl(data.images[4]))
         && data.status in ['active', 'reserved', 'sold', 'removed']
+        && (!('pickupNote' in data) || (data.pickupNote is string && data.pickupNote.size() >= 2 && data.pickupNote.size() <= 80))
+        && (!('boostTier' in data) || data.boostTier in ['24h_spotlight', '3d_campus', '7d_feature'])
+        && (!('boostStatus' in data) || data.boostStatus in ['active', 'paused'])
+        && (!('boostStartedAt' in data) || data.boostStartedAt is timestamp)
+        && (!('boostExpiresAt' in data) || data.boostExpiresAt is timestamp)
+        && (!('boostImpressions' in data) || (data.boostImpressions is int && data.boostImpressions >= 0 && data.boostImpressions <= 100000000))
+        && (!('boostClicks' in data) || (data.boostClicks is int && data.boostClicks >= 0 && data.boostClicks <= 100000000))
+        && (!('boostAmountPesewas' in data) || data.boostAmountPesewas in [500, 1200, 2500])
+        && (!('boostPaymentNetwork' in data) || data.boostPaymentNetwork in ['mtn', 'telecel', 'at'])
+        && (!('boostPaymentPhone' in data) || isValidGhanaPhone(data.boostPaymentPhone))
+        && (!('boostPaymentReference' in data) || (data.boostPaymentReference is string && data.boostPaymentReference.size() >= 3 && data.boostPaymentReference.size() <= 80))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -479,6 +493,13 @@ service cloud.firestore {
         && incoming().id == listingId
         && incoming().sellerId == request.auth.uid
         && (!('sellerVerifiedStudent' in incoming()) || incoming().sellerVerifiedStudent == false || isAcademicEmail())
+        && !('boostTier' in incoming())
+        && !('boostStatus' in incoming())
+        && !('boostStartedAt' in incoming())
+        && !('boostExpiresAt' in incoming())
+        && !('boostImpressions' in incoming())
+        && !('boostClicks' in incoming())
+        && !('boostAmountPesewas' in incoming())
         && incoming().status == 'active'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -499,9 +520,61 @@ service cloud.firestore {
             && (!('sellerVerifiedStudent' in incoming()) || incoming().sellerVerifiedStudent == false || isAcademicEmail())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'pricePesewas', 'category',
-              'condition', 'images', 'status', 'sellerName', 'sellerVerifiedStudent', 'updatedAt'
+              'condition', 'images', 'status', 'pickupNote',
+              'sellerName', 'sellerVerifiedStudent', 'updatedAt'
             ])
             && !isBannedUser()
+          ) ||
+          (
+            existing().sellerId == request.auth.uid
+            && existing().status == 'active'
+            && incoming().id == existing().id
+            && incoming().sellerId == existing().sellerId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && !isBannedUser()
+            && (
+              (
+                incoming().boostStatus == 'active'
+                && incoming().boostTier in ['24h_spotlight', '3d_campus', '7d_feature']
+                && incoming().boostStartedAt == request.time
+                && incoming().boostExpiresAt > request.time
+                && incoming().boostExpiresAt <= request.time + duration.value(8, 'd')
+                && incoming().boostAmountPesewas in [500, 1200, 2500]
+                && (!('boostImpressions' in incoming()) || ('boostImpressions' in existing() ? incoming().boostImpressions == existing().boostImpressions : incoming().boostImpressions == 0))
+                && (!('boostClicks' in incoming()) || ('boostClicks' in existing() ? incoming().boostClicks == existing().boostClicks : incoming().boostClicks == 0))
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'boostTier', 'boostStatus', 'boostStartedAt', 'boostExpiresAt',
+                  'boostAmountPesewas', 'boostPaymentNetwork', 'boostPaymentPhone',
+                  'boostPaymentReference', 'boostImpressions', 'boostClicks', 'updatedAt'
+                ])
+              ) ||
+              (
+                'boostExpiresAt' in existing()
+                && existing().boostExpiresAt > request.time
+                && incoming().boostStatus in ['active', 'paused']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['boostStatus', 'updatedAt'])
+              )
+            )
+          ) ||
+          (
+            existing().status == 'active'
+            && !isBannedUser()
+            && 'boostExpiresAt' in existing()
+            && existing().boostExpiresAt > request.time
+            && existing().boostStatus == 'active'
+            && incoming().updatedAt == existing().updatedAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['boostImpressions', 'boostClicks'])
+            && (
+              !('boostImpressions' in incoming())
+              || (!('boostImpressions' in existing()) && incoming().boostImpressions == 1)
+              || ('boostImpressions' in existing() && (incoming().boostImpressions == existing().boostImpressions || incoming().boostImpressions == existing().boostImpressions + 1))
+            )
+            && (
+              !('boostClicks' in incoming())
+              || (!('boostClicks' in existing()) && incoming().boostClicks == 1)
+              || ('boostClicks' in existing() && (incoming().boostClicks == existing().boostClicks || incoming().boostClicks == existing().boostClicks + 1))
+            )
           )
         );
 

@@ -64,10 +64,24 @@ export const videoJobs = pgTable('video_jobs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const uploadedMedia = pgTable('uploaded_media', {
+  id: serial('id').primaryKey(),
+  publicId: text('public_id').notNull().unique(),
+  userId: integer('user_id')
+    .references(() => users.id, { onDelete: 'cascade' })
+    .notNull(),
+  purpose: text('purpose').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  dataBase64: text('data_base64').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   chatSessions: many(chatSessions),
   meetupSpots: many(meetupSpots),
   videoJobs: many(videoJobs),
+  uploadedMedia: many(uploadedMedia),
 }));
 
 export const chatSessionsRelations = relations(chatSessions, ({ one, many }) => ({
@@ -95,6 +109,13 @@ export const meetupSpotsRelations = relations(meetupSpots, ({ one }) => ({
 export const videoJobsRelations = relations(videoJobs, ({ one }) => ({
   user: one(users, {
     fields: [videoJobs.userId],
+    references: [users.id],
+  }),
+}));
+
+export const uploadedMediaRelations = relations(uploadedMedia, ({ one }) => ({
+  user: one(users, {
+    fields: [uploadedMedia.userId],
     references: [users.id],
   }),
 }));

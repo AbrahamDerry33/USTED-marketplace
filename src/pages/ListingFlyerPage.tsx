@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Copy, Download, Printer, QrCode } from 'lucide-react';
 import { ListingFlyerPreview } from '../components/ListingFlyerPreview';
+import { CAMPUS_LIBRARY_MEETUP_PRESETS } from '../config/marketplace';
 import {
   buildFlyerFileSlug,
   buildListingShareUrl,
@@ -306,10 +307,35 @@ export function ListingFlyerPage() {
               value={meetupNote}
               maxLength={FLYER_NOTE_MAX_LENGTH}
               onChange={(e) => setMeetupNote(e.target.value)}
-              placeholder="e.g. Pickup at Balme Library or Commonwealth Hall"
+              placeholder="e.g. Pickup at USTED Library or Balme Library"
               aria-label="Optional campus meetup note to print on flyer"
               className="w-full min-h-[44px] rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-zinc-950 placeholder:text-zinc-500 focus:border-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-900/15"
             />
+            <div
+              className="pt-1 flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Quick campus meetup locations"
+            >
+              {CAMPUS_LIBRARY_MEETUP_PRESETS.map((preset) => {
+                const targetNote = `Pickup at ${preset.pickupNote}`;
+                const isSelected = meetupNote.trim() === targetNote;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setMeetupNote(targetNote)}
+                    className={`min-h-[36px] px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${FOCUS_RING_CLASS} ${
+                      isSelected
+                        ? 'bg-forest text-white border-forest'
+                        : 'bg-alabaster text-ink border-line-strong hover:bg-forest-tint hover:border-forest-border'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Print Display Toggles */}

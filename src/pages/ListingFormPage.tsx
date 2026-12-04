@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import { LISTING_CATEGORIES, LISTING_CONDITIONS } from '../config/marketplace';
+import {
+  CAMPUS_LIBRARY_MEETUP_PRESETS,
+  LISTING_CATEGORIES,
+  LISTING_CONDITIONS,
+} from '../config/marketplace';
 import { useAuth } from '../context/AuthContext';
 import { validateListingForm } from '../lib/listingValidation';
 import { pesewasToGhsString } from '../lib/money';
@@ -21,6 +25,7 @@ export function ListingFormPage() {
   const [priceGhs, setPriceGhs] = useState('');
   const [category, setCategory] = useState<ListingCategory>('textbooks');
   const [condition, setCondition] = useState<ListingCondition>('good');
+  const [pickupNote, setPickupNote] = useState('');
   const [status, setStatus] = useState<ListingStatus>('active');
   const [existingImages, setExistingImages] = useState<string[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
@@ -56,6 +61,7 @@ export function ListingFormPage() {
         setPriceGhs(pesewasToGhsString(item.pricePesewas));
         setCategory(item.category);
         setCondition(item.condition);
+        setPickupNote(item.pickupNote ?? '');
         setStatus(item.status);
         setExistingImages(item.images);
       })
@@ -78,7 +84,7 @@ export function ListingFormPage() {
 
     const totalImages = existingImages.length + newFiles.length;
     const validation = validateListingForm(
-      { title, description, priceGhs, category, condition },
+      { title, description, priceGhs, category, condition, pickupNote },
       totalImages
     );
 
@@ -105,7 +111,7 @@ export function ListingFormPage() {
           sellerName,
           sellerVerifiedStudent,
           listingId: id,
-          values: { title, description, priceGhs, category, condition },
+          values: { title, description, priceGhs, category, condition, pickupNote },
           existingImages,
           newFiles,
           status,
@@ -117,7 +123,7 @@ export function ListingFormPage() {
           uid: user.uid,
           sellerName,
           sellerVerifiedStudent,
-          values: { title, description, priceGhs, category, condition },
+          values: { title, description, priceGhs, category, condition, pickupNote },
           files: newFiles,
           onProgress: setUploadPercent,
         });
@@ -260,6 +266,54 @@ export function ListingFormPage() {
 
           <div>
             <div className="flex items-baseline justify-between mb-1">
+              <label htmlFor="listing-pickup-note" className="block text-sm font-medium text-zinc-900">
+                Campus Pickup / Meetup Note{' '}
+                <span className="text-xs font-normal text-zinc-500">(Optional)</span>
+              </label>
+              <span className="text-xs text-zinc-500 tabular-nums">{pickupNote.length}/80</span>
+            </div>
+            <input
+              id="listing-pickup-note"
+              type="text"
+              maxLength={80}
+              value={pickupNote}
+              onChange={(e) => setPickupNote(e.target.value)}
+              placeholder="e.g. USTED Library, Balme Library Steps, or KNUST Main Library"
+              className="w-full px-3 py-2.5 text-sm bg-white border border-stone-300 rounded-lg focus:outline-none focus:border-emerald-900"
+            />
+            <div
+              className="mt-2 flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Popular campus library meetup spots"
+            >
+              {CAMPUS_LIBRARY_MEETUP_PRESETS.map((preset) => {
+                const isSelected = pickupNote.trim() === preset.pickupNote;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setPickupNote(preset.pickupNote)}
+                    className={`min-h-[36px] px-3 py-1 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                      isSelected
+                        ? 'bg-forest text-white border-forest'
+                        : 'bg-alabaster text-ink border-line-strong hover:bg-forest-tint hover:border-forest-border'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            {fieldErrors.pickupNote && (
+              <p className="mt-1 text-xs text-red-700" role="alert">
+                {fieldErrors.pickupNote}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <div className="flex items-baseline justify-between mb-1">
               <label htmlFor="listing-description" className="block text-sm font-medium text-zinc-900">
                 Description
               </label>
@@ -294,6 +348,7 @@ export function ListingFormPage() {
             }
             error={imageError}
             onError={setImageError}
+            disabled={submitting}
           />
 
           {submitError && (
@@ -305,7 +360,7 @@ export function ListingFormPage() {
           {submitting && newFiles.length > 0 && (
             <div className="space-y-1">
               <div className="flex justify-between text-xs text-zinc-600 tabular-nums">
-                <span>Uploading photos...</span>
+                <span>{uploadPercent < 100 ? 'Optimizing & uploading photos...' : 'Saving listing...'}</span>
                 <span>{uploadPercent}%</span>
               </div>
               <div className="h-1.5 bg-stone-200 rounded-full overflow-hidden">

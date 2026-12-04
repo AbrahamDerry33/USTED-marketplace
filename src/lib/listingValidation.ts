@@ -194,6 +194,7 @@ export interface ValidatedListingPayload {
   pricePesewas: number;
   category: ListingCategory;
   condition: ListingCondition;
+  pickupNote?: string;
 }
 
 export function validateListingForm(
@@ -210,6 +211,11 @@ export function validateListingForm(
   const description = stripHtmlTagsPreserveNewlines(values.description);
   if (description.length < 10 || description.length > 2000) {
     errors.description = 'Description must be between 10 and 2000 characters.';
+  }
+
+  const pickupNote = values.pickupNote ? stripHtmlTags(values.pickupNote).slice(0, 80) : '';
+  if (pickupNote.length > 0 && pickupNote.length < 2) {
+    errors.pickupNote = 'Pickup spot note must be at least 2 characters (or leave blank).';
   }
 
   const pricePesewas = ghsToPesewas(values.priceGhs);
@@ -242,6 +248,7 @@ export function validateListingForm(
       pricePesewas,
       category: values.category,
       condition: values.condition,
+      ...(pickupNote ? { pickupNote } : {}),
     },
   };
 }

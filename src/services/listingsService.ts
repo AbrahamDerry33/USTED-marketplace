@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -7,6 +8,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -15,22 +17,47 @@ import {
   type DocumentData,
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
-import { db, handleFirestoreError, OperationType, storage } from '../lib/firebase';
+import {
+  BOOST_TIER_MAP,
+  calculateBoostExpiration,
+  validateBoostPaymentInput,
+} from '../lib/boosts';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { uploadImageBatch } from '../lib/imageUpload';
 import {
   isValidFirestoreId,
   validateImageFiles,
   validateListingForm,
 } from '../lib/listingValidation';
 import type {
+  BoostTierId,
   Listing,
   ListingCategory,
   ListingFormValues,
   ListingStatus,
+  MoMoNetwork,
 } from '../types/marketplace';
 
 function mapListingDoc(snapshot: QueryDocumentSnapshot<DocumentData> | { id: string; data: () => DocumentData }): Listing {
   const data = snapshot.data();
+  const boostTierRaw = data.boostTier;
+  const boostTier: BoostTierId | undefined =
+    boostTierRaw === '24h_spotlight' ||
+    boostTierRaw === '3d_campus' ||
+    boostTierRaw === '7d_feature'
+      ? boostTierRaw
+      : undefined;
+
+  const boostStatusRaw = data.boostStatus;
+  const boostStatus: 'active' | 'paused' | undefined =
+    boostStatusRaw === 'active' || boostStatusRaw === 'paused' ? boostStatusRaw : undefined;
+
+  const boostNetworkRaw = data.boostPaymentNetwork;
+  const boostPaymentNetwork: MoMoNetwork | undefined =
+    boostNetworkRaw === 'mtn' || boostNetworkRaw === 'telecel' || boostNetworkRaw === 'at'
+      ? boostNetworkRaw
+      : undefined;
+
   return {
     id: String(data.id || snapshot.id),
     sellerId: String(data.sellerId || ''),
@@ -43,6 +70,32 @@ function mapListingDoc(snapshot: QueryDocumentSnapshot<DocumentData> | { id: str
     condition: data.condition,
     images: Array.isArray(data.images) ? data.images.map(String) : [],
     status: data.status,
+    pickupNote: typeof data.pickupNote === 'string' && data.pickupNote ? data.pickupNote : undefined,
+    boostTier,
+    boostStatus,
+    boostStartedAt: data.boostStartedAt?.toDate ? data.boostStartedAt.toDate() : null,
+    boostExpiresAt: data.boostExpiresAt?.toDate ? data.boostExpiresAt.toDate() : null,
+    boostImpressions:
+      typeof data.boostImpressions === 'number' && Number.isFinite(data.boostImpressions)
+        ? data.boostImpressions
+        : 0,
+    boostClicks:
+      typeof data.boostClicks === 'number' && Number.isFinite(data.boostClicks)
+        ? data.boostClicks
+        : 0,
+    boostAmountPesewas:
+      typeof data.boostAmountPesewas === 'number' && Number.isFinite(data.boostAmountPesewas)
+        ? data.boostAmountPesewas
+        : undefined,
+    boostPaymentNetwork,
+    boostPaymentPhone:
+      typeof data.boostPaymentPhone === 'string' && data.boostPaymentPhone
+        ? data.boostPaymentPhone
+        : undefined,
+    boostPaymentReference:
+      typeof data.boostPaymentReference === 'string' && data.boostPaymentReference
+        ? data.boostPaymentReference
+        : undefined,
     createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : null,
     updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : null,
   };
@@ -175,37 +228,15 @@ async function uploadListingImages(
   files: File[],
   onProgress?: (percent: number) => void
 ): Promise<string[]> {
-  const urls: string[] = [];
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
-    const storagePath = `listings/${uid}/${listingId}/${Date.now()}_${i}_${safeName}`;
-    const storageRef = ref(storage, storagePath);
-    const task = uploadBytesResumable(storageRef, file, {
-      contentType: file.type,
-    });
-
-    const url = await new Promise<string>((resolve, reject) => {
-      task.on(
-        'state_changed',
-        (snap) => {
-          if (onProgress && snap.totalBytes > 0) {
-            const fileProgress = snap.bytesTransferred / snap.totalBytes;
-            const totalProgress = Math.round(((i + fileProgress) / files.length) * 100);
-            onProgress(totalProgress);
-          }
-        },
-        (err) => reject(err),
-        async () => {
-          const downloadUrl = await getDownloadURL(task.snapshot.ref);
-          resolve(downloadUrl);
-        }
-      );
-    });
-
-    urls.push(url);
-  }
-  return urls;
+  return uploadImageBatch({
+    files,
+    purpose: 'listing',
+    onProgress,
+    buildStoragePath: (file, index) => {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+      return `listings/${uid}/${listingId}/${Date.now()}_${index}_${safeName}`;
+    },
+  });
 }
 
 export async function createListing(params: {
@@ -237,11 +268,13 @@ export async function createListing(params: {
   );
 
   const path = `listings/${listingId}`;
+  const rawSellerName = params.sellerName.trim().slice(0, 60);
+  const safeSellerName = rawSellerName.length >= 2 ? rawSellerName : 'Campus Seller';
   try {
     await setDoc(listingRef, {
       id: listingId,
       sellerId: params.uid,
-      sellerName: params.sellerName.trim().slice(0, 60) || 'Campus Seller',
+      sellerName: safeSellerName,
       ...(params.sellerVerifiedStudent ? { sellerVerifiedStudent: true } : {}),
       title: validation.payload.title,
       description: validation.payload.description,
@@ -250,6 +283,7 @@ export async function createListing(params: {
       condition: validation.payload.condition,
       images: imageUrls,
       status: 'active',
+      ...(validation.payload.pickupNote ? { pickupNote: validation.payload.pickupNote } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -291,9 +325,11 @@ export async function updateListing(params: {
 
   const finalImages = [...params.existingImages, ...uploadedUrls].slice(0, 5);
   const path = `listings/${params.listingId}`;
+  const rawSellerName = params.sellerName.trim().slice(0, 60);
+  const safeSellerName = rawSellerName.length >= 2 ? rawSellerName : 'Campus Seller';
   try {
     await updateDoc(doc(db, 'listings', params.listingId), {
-      sellerName: params.sellerName.trim().slice(0, 60) || 'Campus Seller',
+      sellerName: safeSellerName,
       sellerVerifiedStudent: Boolean(params.sellerVerifiedStudent),
       title: validation.payload.title,
       description: validation.payload.description,
@@ -302,6 +338,7 @@ export async function updateListing(params: {
       condition: validation.payload.condition,
       images: finalImages,
       status: params.status,
+      pickupNote: validation.payload.pickupNote ?? deleteField(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -322,4 +359,131 @@ export async function updateListingStatus(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function activateListingBoost(params: {
+  listingId: string;
+  tierId: BoostTierId;
+  momoNetwork: MoMoNetwork;
+  momoPhone: string;
+  transactionId: string;
+}): Promise<{ expiresAt: Date }> {
+  const validation = validateBoostPaymentInput({
+    tierId: params.tierId,
+    momoNetwork: params.momoNetwork,
+    momoPhone: params.momoPhone,
+    transactionId: params.transactionId,
+  });
+
+  if (!validation.valid || !validation.payload) {
+    const firstError = Object.values(validation.errors)[0] || 'Enter valid Mobile Money boost details.';
+    throw new Error(firstError);
+  }
+
+  const { tierId, momoNetwork, momoPhone, transactionId } = validation.payload;
+  const tier = BOOST_TIER_MAP[tierId];
+  const expiresAt = calculateBoostExpiration(Date.now(), tierId);
+  const path = `listings/${params.listingId}`;
+  const listingRef = doc(db, 'listings', params.listingId);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(listingRef);
+      if (!snap.exists()) {
+        throw new Error('Listing not found.');
+      }
+      const data = snap.data();
+      if (data.status !== 'active') {
+        throw new Error('Only active listings can be boosted in the Campus Spotlight.');
+      }
+      const existingImpressions =
+        typeof data.boostImpressions === 'number' && Number.isInteger(data.boostImpressions)
+          ? data.boostImpressions
+          : 0;
+      const existingClicks =
+        typeof data.boostClicks === 'number' && Number.isInteger(data.boostClicks)
+          ? data.boostClicks
+          : 0;
+
+      tx.update(listingRef, {
+        boostTier: tierId,
+        boostStatus: 'active',
+        boostStartedAt: serverTimestamp(),
+        boostExpiresAt: Timestamp.fromDate(expiresAt),
+        boostAmountPesewas: tier.amountPesewas,
+        boostPaymentNetwork: momoNetwork,
+        boostPaymentPhone: momoPhone,
+        boostPaymentReference: transactionId,
+        boostImpressions: existingImpressions,
+        boostClicks: existingClicks,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    return { expiresAt };
+  } catch (error) {
+    if (error instanceof Error && (error.message === 'Listing not found.' || error.message.includes('Only active listings'))) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function setListingBoostStatus(
+  listingId: string,
+  boostStatus: 'active' | 'paused'
+): Promise<void> {
+  const path = `listings/${listingId}`;
+  try {
+    await updateDoc(doc(db, 'listings', listingId), {
+      boostStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+async function incrementBoostMetric(
+  listingId: string,
+  field: 'boostImpressions' | 'boostClicks'
+): Promise<void> {
+  if (!isValidFirestoreId(listingId)) return;
+  const listingRef = doc(db, 'listings', listingId);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(listingRef);
+      if (!snap.exists()) return;
+      const data = snap.data();
+      const expiresDate = data.boostExpiresAt?.toDate ? data.boostExpiresAt.toDate() : null;
+      if (
+        data.status !== 'active' ||
+        data.boostStatus !== 'active' ||
+        !expiresDate ||
+        expiresDate.getTime() <= Date.now()
+      ) {
+        return;
+      }
+
+      const currentVal =
+        typeof data[field] === 'number' && Number.isInteger(data[field]) && data[field] >= 0
+          ? data[field]
+          : 0;
+
+      tx.update(listingRef, {
+        [field]: currentVal + 1,
+      });
+    });
+  } catch {
+    // Non-blocking ad telemetry: swallow transient offline/race errors without disrupting browsing.
+  }
+}
+
+export async function recordSpotlightImpression(listingId: string): Promise<void> {
+  await incrementBoostMetric(listingId, 'boostImpressions');
+}
+
+export async function recordSpotlightClick(listingId: string): Promise<void> {
+  await incrementBoostMetric(listingId, 'boostClicks');
 }

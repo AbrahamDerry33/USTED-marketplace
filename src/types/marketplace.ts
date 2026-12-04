@@ -26,6 +26,10 @@ export interface UserPublicProfile {
   createdAt: Date | null;
 }
 
+export type BoostTierId = '24h_spotlight' | '3d_campus' | '7d_feature';
+
+export type BoostCampaignStatus = 'active' | 'paused' | 'expired' | 'none';
+
 export interface Listing {
   id: string;
   sellerId: string;
@@ -38,6 +42,17 @@ export interface Listing {
   condition: ListingCondition;
   images: string[];
   status: ListingStatus;
+  pickupNote?: string;
+  boostTier?: BoostTierId;
+  boostStatus?: 'active' | 'paused';
+  boostStartedAt?: Date | null;
+  boostExpiresAt?: Date | null;
+  boostImpressions?: number;
+  boostClicks?: number;
+  boostAmountPesewas?: number;
+  boostPaymentNetwork?: MoMoNetwork;
+  boostPaymentPhone?: string;
+  boostPaymentReference?: string;
   createdAt: Date | null;
   updatedAt: Date | null;
 }
@@ -48,6 +63,7 @@ export interface ListingFormValues {
   priceGhs: string;
   category: ListingCategory;
   condition: ListingCondition;
+  pickupNote?: string;
 }
 
 export type ListingSortOption = 'newest' | 'price_asc' | 'price_desc';

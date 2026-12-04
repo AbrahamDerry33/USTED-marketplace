@@ -64,6 +64,10 @@ export const RECOGNIZED_ACADEMIC_DOMAINS: readonly string[] = [
   'stu.ucc.edu.gh',
   'ucc.edu.gh',
   'uew.edu.gh',
+  'aamusted.edu.gh',
+  'st.aamusted.edu.gh',
+  'usted.edu.gh',
+  'st.usted.edu.gh',
   'uds.edu.gh',
   'umat.edu.gh',
   'gimpa.edu.gh',
@@ -73,6 +77,44 @@ export const RECOGNIZED_ACADEMIC_DOMAINS: readonly string[] = [
   'ktu.edu.gh',
   'htu.edu.gh',
   'tatu.edu.gh',
+];
+
+export interface CampusMeetupPreset {
+  id: string;
+  label: string;
+  pickupNote: string;
+  groundingQuery: string;
+}
+
+/**
+ * Common Ghanaian campus library meetup landmarks for quick Grounding search and pickup notes.
+ * Contains only landmark labels and search queries (places and coordinates come strictly from Google Maps Grounding).
+ */
+export const CAMPUS_LIBRARY_MEETUP_PRESETS: readonly CampusMeetupPreset[] = [
+  {
+    id: 'usted-library',
+    label: 'USTED Library',
+    pickupNote: 'USTED Library',
+    groundingQuery: 'USTED Library (AAMUSTED Kumasi) and safe daylight student meetup spots nearby',
+  },
+  {
+    id: 'balme-library',
+    label: 'Balme Library Steps',
+    pickupNote: 'Balme Library Steps',
+    groundingQuery: 'Balme Library University of Ghana Legon and safe daylight student meetup spots nearby',
+  },
+  {
+    id: 'knust-library',
+    label: 'KNUST Main Library',
+    pickupNote: 'KNUST Main Library',
+    groundingQuery: 'Prempeh II Library KNUST Kumasi and safe daylight student meetup spots nearby',
+  },
+  {
+    id: 'ucc-library',
+    label: 'UCC Sam Jonah Library',
+    pickupNote: 'UCC Sam Jonah Library',
+    groundingQuery: 'Sam Jonah Library University of Cape Coast and safe daylight student meetup spots nearby',
+  },
 ];
 
 /**

@@ -59,6 +59,10 @@ describe('Authentication Business Logic', () => {
       expect(isAcademicStudentEmail('kofi@st.knust.edu.gh')).toBe(true);
       expect(isAcademicStudentEmail('esi@stu.ucc.edu.gh')).toBe(true);
       expect(isAcademicStudentEmail('yaw@uew.edu.gh')).toBe(true);
+      expect(isAcademicStudentEmail('yaw@usted.edu.gh')).toBe(true);
+      expect(isAcademicStudentEmail('student@st.usted.edu.gh')).toBe(true);
+      expect(isAcademicStudentEmail('ama@aamusted.edu.gh')).toBe(true);
+      expect(isAcademicStudentEmail('kofi@st.aamusted.edu.gh')).toBe(true);
       expect(isAcademicStudentEmail('adwoa@ashesi.edu.gh')).toBe(true);
       expect(isAcademicStudentEmail('fellow@stanford.edu')).toBe(true);
 

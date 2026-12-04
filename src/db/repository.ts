@@ -1,6 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
-import { chatMessages, chatSessions, meetupSpots, users, videoJobs } from './schema.ts';
+import { chatMessages, chatSessions, meetupSpots, uploadedMedia, users, videoJobs } from './schema.ts';
 
 export async function getOrCreateUser(uid: string, email: string) {
   try {
@@ -245,5 +245,57 @@ export async function updateVideoJobStatus(params: {
   } catch (error) {
     console.error('Database query failed in updateVideoJobStatus:', error);
     throw new Error('Unable to update video job status right now.', { cause: error });
+  }
+}
+
+export async function createUploadedMedia(params: {
+  publicId: string;
+  userId: number;
+  purpose: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataBase64: string;
+}) {
+  try {
+    const [created] = await db
+      .insert(uploadedMedia)
+      .values({
+        publicId: params.publicId,
+        userId: params.userId,
+        purpose: params.purpose,
+        mimeType: params.mimeType,
+        sizeBytes: params.sizeBytes,
+        dataBase64: params.dataBase64,
+      })
+      .returning({
+        id: uploadedMedia.id,
+        publicId: uploadedMedia.publicId,
+        mimeType: uploadedMedia.mimeType,
+        sizeBytes: uploadedMedia.sizeBytes,
+        createdAt: uploadedMedia.createdAt,
+      });
+    return created;
+  } catch (error) {
+    console.error('Database query failed in createUploadedMedia:', error);
+    throw new Error('Unable to save uploaded image right now.', { cause: error });
+  }
+}
+
+export async function getUploadedMediaByPublicId(publicId: string) {
+  try {
+    const [record] = await db
+      .select({
+        publicId: uploadedMedia.publicId,
+        mimeType: uploadedMedia.mimeType,
+        sizeBytes: uploadedMedia.sizeBytes,
+        dataBase64: uploadedMedia.dataBase64,
+      })
+      .from(uploadedMedia)
+      .where(eq(uploadedMedia.publicId, publicId))
+      .limit(1);
+    return record ?? null;
+  } catch (error) {
+    console.error('Database query failed in getUploadedMediaByPublicId:', error);
+    throw new Error('Unable to load image right now.', { cause: error });
   }
 }
