@@ -43,6 +43,11 @@ export function verifyImageMagicBytes(bytes: Uint8Array, mimeType: string): bool
   return false;
 }
 
+export function isPrivatePreviewHost(host: string): boolean {
+  const cleanHost = host.trim().toLowerCase().split(':')[0];
+  return cleanHost.startsWith('ais-dev-') || cleanHost.startsWith('ais-mob-');
+}
+
 export function resolvePublicMediaBaseUrl(params: {
   forwardedProto?: string;
   host?: string;
@@ -55,18 +60,41 @@ export function resolvePublicMediaBaseUrl(params: {
     host.startsWith('localhost') ||
     host.startsWith('127.0.0.1') ||
     host.startsWith('[::1]');
+  const hostIsPrivatePreview = isPrivatePreviewHost(host);
 
-  if (!isLocalHost && (proto === 'https' || host.endsWith('.run.app') || host.endsWith('.web.app') || host.endsWith('.firebaseapp.com'))) {
+  const appUrl = (params.appUrl || '').trim().replace(/\/+$/, '');
+  let appUrlHost = '';
+  if (appUrl.startsWith('https://')) {
+    try {
+      appUrlHost = new URL(appUrl).host;
+    } catch {
+      appUrlHost = '';
+    }
+  }
+  const appUrlIsPublicHttps = Boolean(appUrlHost) && !isPrivatePreviewHost(appUrlHost);
+
+  if (
+    !isLocalHost &&
+    !hostIsPrivatePreview &&
+    (proto === 'https' ||
+      host.endsWith('.run.app') ||
+      host.endsWith('.web.app') ||
+      host.endsWith('.firebaseapp.com') ||
+      host.endsWith('.netlify.app'))
+  ) {
     return `https://${host}`;
   }
 
-  const appUrl = (params.appUrl || '').trim().replace(/\/+$/, '');
-  if (appUrl.startsWith('https://')) {
+  if (appUrlIsPublicHttps) {
     return appUrl;
   }
 
   if (!isLocalHost && host) {
     return `https://${host}`;
+  }
+
+  if (appUrl.startsWith('https://') && appUrlHost) {
+    return appUrl;
   }
 
   return '';

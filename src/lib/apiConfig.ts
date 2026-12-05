@@ -1,3 +1,5 @@
+import { isPrivatePreviewHost } from './mediaValidation';
+
 /**
  * Helpers for resolving same-origin vs. split-origin Express backend URLs
  * (`VITE_API_BASE_URL`) and validating CORS origins on the server.
@@ -36,6 +38,82 @@ export function buildApiUrl(path: string, baseUrlOverride?: string): string {
     baseUrlOverride !== undefined ? normalizeApiBaseUrl(baseUrlOverride) : getApiBaseUrl();
 
   return baseUrl ? `${baseUrl}${cleanPath}` : cleanPath;
+}
+
+export function resolveRenderableMediaUrl(
+  rawUrl: string,
+  options?: { apiBaseUrl?: string; currentOrigin?: string }
+): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+
+  const apiBase =
+    options?.apiBaseUrl !== undefined
+      ? normalizeApiBaseUrl(options.apiBaseUrl)
+      : getApiBaseUrl();
+
+  const currentOrigin =
+    options?.currentOrigin !== undefined
+      ? options.currentOrigin.trim().replace(/\/+$/, '')
+      : typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : '';
+
+  let publicCurrentHttpsOrigin = '';
+  if (currentOrigin.startsWith('https://')) {
+    try {
+      const host = new URL(currentOrigin).hostname.toLowerCase();
+      if (
+        !isPrivatePreviewHost(host) &&
+        !host.endsWith('.netlify.app') &&
+        !host.endsWith('.web.app') &&
+        !host.endsWith('.firebaseapp.com')
+      ) {
+        publicCurrentHttpsOrigin = currentOrigin;
+      }
+    } catch {
+      publicCurrentHttpsOrigin = '';
+    }
+  }
+
+  let publicApiBase = '';
+  if (apiBase) {
+    try {
+      const apiHost = new URL(apiBase).hostname;
+      if (!isPrivatePreviewHost(apiHost)) {
+        publicApiBase = apiBase;
+      }
+    } catch {
+      publicApiBase = '';
+    }
+  }
+
+  const preferredOrigin = publicApiBase || publicCurrentHttpsOrigin;
+
+  const relMatch = trimmed.match(/^\/api\/media\/([a-f0-9]{32})$/);
+  if (relMatch) {
+    return preferredOrigin ? `${preferredOrigin}/api/media/${relMatch[1]}` : trimmed;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const pathMatch = parsed.pathname.match(/^\/api\/media\/([a-f0-9]{32})$/);
+    if (!pathMatch) return trimmed;
+
+    const isRecoverableHost =
+      isPrivatePreviewHost(parsed.hostname) ||
+      parsed.hostname.startsWith('ais-pre-') ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1';
+
+    if (isRecoverableHost && preferredOrigin) {
+      return `${preferredOrigin}/api/media/${pathMatch[1]}`;
+    }
+
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
 }
 
 export function buildWsUrl(

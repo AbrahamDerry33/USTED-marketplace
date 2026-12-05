@@ -14,6 +14,7 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
+import { resolveRenderableMediaUrl } from '../lib/apiConfig';
 import { db, functions, handleFirestoreError, OperationType } from '../lib/firebase';
 import { uploadImageWithFallback } from '../lib/imageUpload';
 import { isValidFirestoreId, stripHtmlTags } from '../lib/listingValidation';
@@ -101,12 +102,13 @@ function mapOrderDoc(
         ? data.manualReference.trim()
         : undefined;
 
-  const receiptUrl =
+  const rawReceiptUrl =
     typeof data.receiptUrl === 'string' && data.receiptUrl.trim()
       ? data.receiptUrl.trim()
       : typeof data.receiptImageUrl === 'string' && data.receiptImageUrl.trim()
         ? data.receiptImageUrl.trim()
         : undefined;
+  const receiptUrl = rawReceiptUrl ? resolveRenderableMediaUrl(rawReceiptUrl) : undefined;
 
   return {
     id: String(data.id || snapshot.id),
@@ -131,7 +133,7 @@ function mapOrderDoc(
     receiptUrl,
     receiptImageUrl:
       typeof data.receiptImageUrl === 'string' && data.receiptImageUrl.trim()
-        ? data.receiptImageUrl.trim()
+        ? resolveRenderableMediaUrl(data.receiptImageUrl.trim())
         : receiptUrl,
     receiptNote:
       typeof data.receiptNote === 'string' && data.receiptNote.trim()

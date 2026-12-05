@@ -4,6 +4,7 @@ import {
   buildWsUrl,
   isAllowedCorsOrigin,
   normalizeApiBaseUrl,
+  resolveRenderableMediaUrl,
 } from '../apiConfig';
 import { buildGoogleMapsSearchUrl, formatGeolocationError } from '../mapHelpers';
 
@@ -56,6 +57,34 @@ describe('apiConfig', () => {
         allowedOrigins: 'https://custom.campusmarket.gh',
       })
     ).toBe(false);
+  });
+
+  it('rewrites private preview /api/media URLs to public VITE_API_BASE_URL or public Cloud Run origin', () => {
+    const mediaId = 'b6f83d5766bb64d0d8745867a6375a41';
+    const privateUrl = `https://ais-dev-example.europe-west2.run.app/api/media/${mediaId}`;
+
+    expect(
+      resolveRenderableMediaUrl(privateUrl, {
+        apiBaseUrl: 'https://usted-campus-market-247-760567727829.europe-west1.run.app',
+        currentOrigin: 'https://usted-marketplace.netlify.app',
+      })
+    ).toBe(`https://usted-campus-market-247-760567727829.europe-west1.run.app/api/media/${mediaId}`);
+
+    expect(
+      resolveRenderableMediaUrl(privateUrl, {
+        apiBaseUrl: '',
+        currentOrigin: 'https://usted-campus-market-247-760567727829.europe-west1.run.app',
+      })
+    ).toBe(`https://usted-campus-market-247-760567727829.europe-west1.run.app/api/media/${mediaId}`);
+
+    // Leaves external Firebase Storage URLs untouched
+    const storageUrl = 'https://firebasestorage.googleapis.com/v0/b/demo/o/item.jpg?alt=media';
+    expect(
+      resolveRenderableMediaUrl(storageUrl, {
+        apiBaseUrl: 'https://usted-campus-market-247-760567727829.europe-west1.run.app',
+        currentOrigin: 'https://usted-marketplace.netlify.app',
+      })
+    ).toBe(storageUrl);
   });
 });
 

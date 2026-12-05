@@ -1,6 +1,7 @@
 import { getDownloadURL, ref, uploadBytesResumable, type UploadTask } from 'firebase/storage';
-import { buildApiUrl } from './apiConfig';
+import { buildApiUrl, resolveRenderableMediaUrl } from './apiConfig';
 import { auth, storage } from './firebase';
+import { isPrivatePreviewHost } from './mediaValidation';
 
 export type UploadPurpose = 'listing' | 'receipt';
 
@@ -298,8 +299,24 @@ export async function uploadViaBackendMediaApi(
         }
 
         if (xhr.status >= 200 && xhr.status < 300 && typeof parsed.url === 'string') {
+          const finalUrl = resolveRenderableMediaUrl(parsed.url);
+          try {
+            const urlHost = new URL(finalUrl).hostname;
+            const onExternalSite =
+              typeof window !== 'undefined' && !isPrivatePreviewHost(window.location.hostname);
+            if (onExternalSite && isPrivatePreviewHost(urlHost)) {
+              reject(
+                new Error(
+                  'Upload returned a private AI Studio preview URL that external browsers cannot display. Point VITE_API_BASE_URL to your public Cloud Run service URL or enable Firebase Storage.'
+                )
+              );
+              return;
+            }
+          } catch {
+            // Keep validated URL check below
+          }
           onProgress?.(100);
-          resolve(parsed.url);
+          resolve(finalUrl);
           return;
         }
         reject(new Error(formatBackendUploadError(xhr.status, parsed.error)));
@@ -332,8 +349,9 @@ export async function uploadViaBackendMediaApi(
     if (!response.ok || !parsed.url) {
       throw new Error(formatBackendUploadError(response.status, parsed.error));
     }
+    const finalUrl = resolveRenderableMediaUrl(parsed.url);
     onProgress?.(100);
-    return parsed.url;
+    return finalUrl;
   } finally {
     clearTimeout(timeout);
   }

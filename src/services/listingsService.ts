@@ -22,6 +22,7 @@ import {
   calculateBoostExpiration,
   validateBoostPaymentInput,
 } from '../lib/boosts';
+import { resolveRenderableMediaUrl } from '../lib/apiConfig';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { uploadImageBatch } from '../lib/imageUpload';
 import {
@@ -68,7 +69,9 @@ function mapListingDoc(snapshot: QueryDocumentSnapshot<DocumentData> | { id: str
     pricePesewas: Number(data.pricePesewas || 0),
     category: data.category,
     condition: data.condition,
-    images: Array.isArray(data.images) ? data.images.map(String) : [],
+    images: Array.isArray(data.images)
+      ? data.images.map((item) => resolveRenderableMediaUrl(String(item)))
+      : [],
     status: data.status,
     pickupNote: typeof data.pickupNote === 'string' && data.pickupNote ? data.pickupNote : undefined,
     boostTier,

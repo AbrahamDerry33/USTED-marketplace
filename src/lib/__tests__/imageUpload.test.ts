@@ -37,14 +37,22 @@ describe('mediaValidation', () => {
     expect(isValidPublicMediaId('abc123')).toBe(false);
   });
 
-  it('resolves HTTPS base URL from forwarded headers or APP_URL fallback', () => {
+  it('prefers public HTTPS hosts over private preview hosts and honors APP_URL fallback', () => {
+    expect(
+      resolvePublicMediaBaseUrl({
+        forwardedProto: 'https',
+        host: 'usted-campus-market-247-760567727829.europe-west1.run.app',
+        appUrl: 'https://ais-dev-example.europe-west2.run.app',
+      })
+    ).toBe('https://usted-campus-market-247-760567727829.europe-west1.run.app');
+
     expect(
       resolvePublicMediaBaseUrl({
         forwardedProto: 'https',
         host: 'ais-dev-example.europe-west2.run.app',
-        appUrl: 'https://fallback.example.com',
+        appUrl: 'https://public-api.example.com/',
       })
-    ).toBe('https://ais-dev-example.europe-west2.run.app');
+    ).toBe('https://public-api.example.com');
 
     expect(
       resolvePublicMediaBaseUrl({

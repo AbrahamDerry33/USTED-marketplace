@@ -35,6 +35,7 @@ import {
   MOMO_NETWORK_LABEL_MAP,
 } from '../lib/localPayments';
 import { formatGhs } from '../lib/money';
+import { isPrivatePreviewHost } from '../lib/mediaValidation';
 import { resolveBuyerReviewEligibility, summarizeSellerReviews } from '../lib/reviews';
 import { getListingById, updateListingStatus } from '../services/listingsService';
 import {
@@ -387,9 +388,20 @@ export function ListingDetailPage() {
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500 p-6">
-                <ImageOff className="w-8 h-8 mb-2" aria-hidden="true" />
-                <span className="text-sm">Image unavailable</span>
+              <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500 p-6 text-center space-y-1">
+                <ImageOff className="w-8 h-8 mb-1" aria-hidden="true" />
+                <span className="text-sm font-medium text-zinc-700">Image unavailable</span>
+                {activeImageUrl && (() => {
+                  try {
+                    return isPrivatePreviewHost(new URL(activeImageUrl).hostname);
+                  } catch {
+                    return false;
+                  }
+                })() && (
+                  <span className="text-xs text-zinc-500 max-w-xs">
+                    This photo was uploaded via a private preview URL. Set VITE_API_BASE_URL to your public backend URL or re-upload the photo.
+                  </span>
+                )}
               </div>
             )}
           </div>
