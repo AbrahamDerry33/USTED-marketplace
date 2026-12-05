@@ -65,7 +65,7 @@ export function resolvePublicMediaBaseUrl(params: {
     return appUrl;
   }
 
-  if (host) {
+  if (!isLocalHost && host) {
     return `https://${host}`;
   }
 

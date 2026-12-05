@@ -1,8 +1,7 @@
 import 'dotenv/config';
-import crypto from 'crypto';
 import http from 'http';
 import path from 'path';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { Modality, type LiveServerMessage } from '@google/genai';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
@@ -28,14 +27,6 @@ import {
 } from './src/lib/aiValidation.ts';
 import { isAllowedCorsOrigin } from './src/lib/apiConfig.ts';
 import {
-  ALLOWED_MEDIA_MIME_TYPES,
-  ALLOWED_MEDIA_PURPOSES,
-  MAX_MEDIA_BYTES,
-  isValidPublicMediaId,
-  resolvePublicMediaBaseUrl,
-  verifyImageMagicBytes,
-} from './src/lib/mediaValidation.ts';
-import {
   getAiClient,
   runChatTurn,
   runImageToVideo,
@@ -46,6 +37,7 @@ import {
   verifyVerifiedStudentToken,
   type AuthRequest,
 } from './src/middleware/auth.ts';
+import { createMediaRouter } from './src/routes/mediaRoutes.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const ALLOWED_LIVE_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
@@ -60,7 +52,7 @@ async function bootstrap() {
       requestOrigin &&
       isAllowedCorsOrigin(requestOrigin, {
         allowedOrigins: process.env.ALLOWED_ORIGIN,
-        appUrl: process.env.APP_URL,
+        appUrl: process.env.APP_URL || process.env.VITE_API_BASE_URL,
       })
     ) {
       res.setHeader('Access-Control-Allow-Origin', requestOrigin);
@@ -79,6 +71,18 @@ async function bootstrap() {
   });
 
   app.use(express.json({ limit: '15mb' }));
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    const bodyErr = err as { type?: string; status?: number };
+    if (req.path.startsWith('/api') && (bodyErr?.type === 'entity.too.large' || bodyErr?.status === 413)) {
+      res.status(413).json({ error: 'Selected image payload is too large (max 5 MB per photo).' });
+      return;
+    }
+    if (req.path.startsWith('/api') && bodyErr?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Malformed JSON request body.' });
+      return;
+    }
+    next(err);
+  });
 
   // Health probe (no DB call)
   app.get('/api/health', (_req, res) => {
@@ -86,101 +90,16 @@ async function bootstrap() {
   });
 
   // --- Uploaded Listing & Receipt Media (Cloud SQL persisted) ---
-  app.post('/api/media/upload', requireAuth, async (req: AuthRequest, res) => {
-    const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : '';
-    const purpose =
-      typeof req.body?.purpose === 'string' && ALLOWED_MEDIA_PURPOSES.has(req.body.purpose.trim())
-        ? req.body.purpose.trim()
-        : 'listing';
-    const rawBase64 = typeof req.body?.dataBase64 === 'string' ? req.body.dataBase64.trim() : '';
-
-    if (!ALLOWED_MEDIA_MIME_TYPES.has(mimeType)) {
-      res.status(400).json({ error: 'Image must be JPEG, PNG, or WebP.' });
-      return;
-    }
-
-    const cleanBase64 = rawBase64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').replace(/\s+/g, '');
-    if (!cleanBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanBase64)) {
-      res.status(400).json({ error: 'Invalid image upload payload.' });
-      return;
-    }
-
-    const buffer = Buffer.from(cleanBase64, 'base64');
-    if (buffer.length <= 0 || buffer.length > MAX_MEDIA_BYTES) {
-      res.status(400).json({ error: 'Image must be between 1 byte and 5 MB.' });
-      return;
-    }
-
-    if (!verifyImageMagicBytes(buffer, mimeType)) {
-      res.status(400).json({ error: 'Image file content does not match its declared type.' });
-      return;
-    }
-
-    const baseUrl = resolvePublicMediaBaseUrl({
-      forwardedProto:
-        typeof req.headers['x-forwarded-proto'] === 'string'
-          ? req.headers['x-forwarded-proto']
-          : req.protocol,
-      host:
-        typeof req.headers['x-forwarded-host'] === 'string'
-          ? req.headers['x-forwarded-host']
-          : req.get('host'),
-      appUrl: process.env.APP_URL,
-    });
-
-    if (!baseUrl.startsWith('https://')) {
-      res.status(500).json({ error: 'Public HTTPS host URL is not configured for image uploads.' });
-      return;
-    }
-
-    const publicId = crypto.randomBytes(16).toString('hex');
-    try {
-      await createUploadedMedia({
-        publicId,
-        userId: req.dbUser!.id,
-        purpose,
-        mimeType,
-        sizeBytes: buffer.length,
-        dataBase64: buffer.toString('base64'),
-      });
-      res.status(201).json({
-        publicId,
-        url: `${baseUrl}/api/media/${publicId}`,
-      });
-    } catch (error) {
-      res.status(500).json({
-        error: error instanceof Error ? error.message : 'Unable to save uploaded image.',
-      });
-    }
-  });
-
-  app.get('/api/media/:publicId', async (req, res) => {
-    const publicId = typeof req.params.publicId === 'string' ? req.params.publicId.trim() : '';
-    if (!isValidPublicMediaId(publicId)) {
-      res.status(400).json({ error: 'Invalid media id.' });
-      return;
-    }
-
-    try {
-      const record = await getUploadedMediaByPublicId(publicId);
-      if (!record || !ALLOWED_MEDIA_MIME_TYPES.has(record.mimeType)) {
-        res.status(404).json({ error: 'Image not found.' });
-        return;
-      }
-
-      const bytes = Buffer.from(record.dataBase64, 'base64');
-      res.setHeader('Content-Type', record.mimeType);
-      res.setHeader('Content-Length', String(bytes.length));
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      res.send(bytes);
-    } catch (error) {
-      res.status(500).json({
-        error: error instanceof Error ? error.message : 'Unable to load image.',
-      });
-    }
-  });
+  app.use(
+    '/api/media',
+    createMediaRouter({
+      requireAuth,
+      createUploadedMedia,
+      getUploadedMediaByPublicId,
+      getFallbackBaseUrl: () =>
+        process.env.API_PUBLIC_URL || process.env.VITE_API_BASE_URL || process.env.APP_URL,
+    })
+  );
 
   // --- AI Chatbot (Cloud SQL persisted) ---
   app.get('/api/chat/sessions', requireAuth, async (req: AuthRequest, res) => {
