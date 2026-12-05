@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   APIProvider,
   AdvancedMarker,
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { CAMPUS_LIBRARY_MEETUP_PRESETS } from '../config/marketplace';
 import type { MapsGroundingPlace } from '../lib/aiValidation';
+import { buildGoogleMapsSearchUrl, formatGeolocationError } from '../lib/mapHelpers';
 import {
   AiApiError,
   deleteMeetupSpot,
@@ -131,12 +132,21 @@ export function CampusMapPage() {
   const [mapCenter, setMapCenter] = useState(DEFAULT_CAMPUS_CENTER);
   const [error, setError] = useState('');
   const [spotMessage, setSpotMessage] = useState('');
+  const [backendUnavailable, setBackendUnavailable] = useState(false);
+
+  const searchSectionRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const loadSpots = useCallback(async () => {
     try {
       const saved = await fetchMeetupSpots();
       setSpots(saved);
+      setBackendUnavailable(false);
     } catch (err) {
+      if (err instanceof AiApiError && err.status === 404) {
+        setBackendUnavailable(true);
+        return;
+      }
       setError(err instanceof Error ? err.message : 'Unable to load saved meetup spots.');
     }
   }, []);
@@ -147,8 +157,12 @@ export function CampusMapPage() {
 
   const handleLocateMe = () => {
     setError('');
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      setError(formatGeolocationError(null, { isSecureContext: false }));
+      return;
+    }
     if (!navigator.geolocation) {
-      setError('Geolocation is not supported in this browser.');
+      setError('Geolocation is not supported in this browser. Choose a campus library preset below.');
       return;
     }
     setLocating(true);
@@ -160,14 +174,24 @@ export function CampusMapPage() {
         };
         setUserLocation(coords);
         setMapCenter({ lat: coords.latitude, lng: coords.longitude });
+        setError('');
         setLocating(false);
       },
-      () => {
-        setError('Unable to access your current location. Allow location permission or search by campus name.');
+      (geoErr) => {
+        setError(
+          formatGeolocationError(geoErr, {
+            isSecureContext: typeof window !== 'undefined' ? window.isSecureContext : true,
+          })
+        );
         setLocating(false);
       },
-      { enableHighAccuracy: false, timeout: 10000 }
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 }
     );
+  };
+
+  const jumpToSearch = () => {
+    searchSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => searchInputRef.current?.focus(), 200);
   };
 
   const handleMapClick = (event: MapMouseEvent) => {
@@ -256,8 +280,13 @@ export function CampusMapPage() {
       });
       setGroundingText(result.text);
       setGroundingPlaces(result.places);
+      setBackendUnavailable(false);
     } catch (err) {
-      if (err instanceof AiApiError) {
+      if (err instanceof AiApiError && err.status === 404) {
+        setBackendUnavailable(true);
+        setGroundingText('');
+        setGroundingPlaces([]);
+      } else if (err instanceof AiApiError) {
         setError(err.message);
       } else {
         setError(err instanceof Error ? err.message : 'Maps Grounding search failed.');
@@ -367,14 +396,37 @@ export function CampusMapPage() {
                 </GoogleMap>
               </APIProvider>
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-2 text-zinc-600">
-                <MapPin className="w-8 h-8 text-emerald-900" aria-hidden="true" />
-                <p className="text-sm font-semibold text-zinc-900">
-                  Google Maps interactive canvas unavailable
-                </p>
-                <p className="text-xs text-zinc-500 max-w-sm">
-                  Set VITE_GOOGLE_MAPS_API_KEY to render the interactive map. You can still use Maps Grounding search on the right.
-                </p>
+              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-3 bg-alabaster text-ink-muted">
+                <div className="w-11 h-11 rounded-full bg-forest-tint border border-forest-border flex items-center justify-center">
+                  <MapPin className="w-5 h-5 text-forest" aria-hidden="true" />
+                </div>
+                <div className="space-y-1 max-w-sm">
+                  <p className="text-sm font-semibold text-ink">
+                    Interactive map preview unavailable
+                  </p>
+                  <p className="text-xs text-ink-muted leading-relaxed">
+                    Google Maps API key (<code className="font-mono text-[11px]">VITE_GOOGLE_MAPS_API_KEY</code>) is not configured for this build. Use Campus Library Quick Search below or open a spot directly in Google Maps.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={jumpToSearch}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-forest hover:bg-forest-hover rounded-lg transition-colors"
+                  >
+                    <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                    Search Meetup Landmarks
+                  </button>
+                  <a
+                    href={buildGoogleMapsSearchUrl(groundingQuery)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-forest bg-surface border border-forest-border hover:bg-forest-tint rounded-lg transition-colors"
+                  >
+                    Open in Google Maps
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+                </div>
               </div>
             )}
           </div>
@@ -449,7 +501,9 @@ export function CampusMapPage() {
             </h2>
             {spots.length === 0 ? (
               <p className="text-xs text-zinc-500">
-                Click anywhere on the map above to drop and save a campus handover spot.
+                {backendUnavailable
+                  ? 'Saved meetup spots require the full-stack Node server (/api/maps/spots) or VITE_API_BASE_URL. Use Campus Library Quick Search to open verified campus libraries directly in Google Maps.'
+                  : 'Click anywhere on the map above to drop and save a campus handover spot.'}
               </p>
             ) : (
               <ul className="divide-y divide-stone-200">
@@ -489,8 +543,11 @@ export function CampusMapPage() {
           </div>
         </section>
 
-        {/* Right: Maps Grounding Search & Grounded Links */}
-        <section className="lg:col-span-5 bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+        {/* Maps Grounding Search & Grounded Links */}
+        <section
+          ref={searchSectionRef}
+          className="lg:col-span-5 bg-white border border-stone-200 rounded-xl p-5 space-y-4"
+        >
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-emerald-900">
               <Compass className="w-4 h-4" aria-hidden="true" />
@@ -532,6 +589,7 @@ export function CampusMapPage() {
 
           <form onSubmit={handleGroundingSearch} className="space-y-2">
             <textarea
+              ref={searchInputRef}
               rows={2}
               value={groundingQuery}
               onChange={(e) => {
@@ -559,6 +617,23 @@ export function CampusMapPage() {
               )}
             </button>
           </form>
+
+          {backendUnavailable && (
+            <div className="p-3.5 rounded-lg bg-alabaster border border-line space-y-2">
+              <p className="text-xs text-ink-muted leading-relaxed">
+                Live AI Maps Grounding (<code className="font-mono text-[11px]">/api/maps/grounding</code>) is unavailable on this static host without <code className="font-mono text-[11px]">VITE_API_BASE_URL</code>. You can open your selected campus spot directly in Google Maps:
+              </p>
+              <a
+                href={buildGoogleMapsSearchUrl(groundingQuery)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-forest bg-surface border border-forest-border hover:bg-forest-tint rounded-lg transition-colors"
+              >
+                Open “{groundingQuery.trim() || 'Campus Library'}” in Google Maps
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
+            </div>
+          )}
 
           {groundingText && (
             <div className="border-t border-stone-200 pt-4 space-y-4">

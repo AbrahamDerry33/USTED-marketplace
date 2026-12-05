@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  formatBackendUploadError,
   isStorageUnavailableForSession,
   resetStorageAvailabilityCache,
   uploadImageBatch,
@@ -137,5 +138,50 @@ describe('imageUpload fallback & batch progress', () => {
       'https://firebasestorage.googleapis.com/v0/b/demo/o/two.jpg',
     ]);
     expect(progressEvents[progressEvents.length - 1]).toBe(100);
+  });
+
+  it('only probes Firebase Storage once during multi-file upload when Storage returns 404', async () => {
+    const files = [
+      new File(['a'], 'one.jpg', { type: 'image/jpeg' }),
+      new File(['b'], 'two.jpg', { type: 'image/jpeg' }),
+      new File(['c'], 'three.jpg', { type: 'image/jpeg' }),
+    ];
+
+    const uploadStorage = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('HTTP 404 Not Found'), { code: 'storage/unknown' }));
+    const uploadBackend = vi
+      .fn()
+      .mockImplementation(async (f: File) => `https://api.example.com/api/media/${f.name}`);
+
+    const urls = await uploadImageBatch({
+      files,
+      purpose: 'listing',
+      buildStoragePath: (f, i) => `listings/u1/l1/${i}_${f.name}`,
+      deps: {
+        compressFile: async (f) => f,
+        useEmulators: false,
+        uploadStorage,
+        uploadBackend,
+      },
+    });
+
+    expect(uploadStorage).toHaveBeenCalledTimes(1);
+    expect(uploadBackend).toHaveBeenCalledTimes(3);
+    expect(urls).toEqual([
+      'https://api.example.com/api/media/one.jpg',
+      'https://api.example.com/api/media/two.jpg',
+      'https://api.example.com/api/media/three.jpg',
+    ]);
+  });
+
+  it('formats actionable diagnostics when backend media endpoint returns HTTP 404 or server errors', () => {
+    expect(formatBackendUploadError(404)).toContain('VITE_API_BASE_URL');
+    expect(formatBackendUploadError(404)).toContain('Firebase Storage');
+    expect(formatBackendUploadError(401)).toContain('Sign in');
+    expect(formatBackendUploadError(413)).toContain('too large');
+    expect(formatBackendUploadError(400, 'Image must be JPEG, PNG, or WebP.')).toBe(
+      'Image must be JPEG, PNG, or WebP.'
+    );
   });
 });

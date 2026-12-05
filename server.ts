@@ -26,6 +26,7 @@ import {
   validateChatModel,
   validateRolePreset,
 } from './src/lib/aiValidation.ts';
+import { isAllowedCorsOrigin } from './src/lib/apiConfig.ts';
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   ALLOWED_MEDIA_PURPOSES,
@@ -52,6 +53,31 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp
 
 async function bootstrap() {
   const app = express();
+
+  app.use('/api', (req, res, next) => {
+    const requestOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    if (
+      requestOrigin &&
+      isAllowedCorsOrigin(requestOrigin, {
+        allowedOrigins: process.env.ALLOWED_ORIGIN,
+        appUrl: process.env.APP_URL,
+      })
+    ) {
+      res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+
+    next();
+  });
+
   app.use(express.json({ limit: '15mb' }));
 
   // Health probe (no DB call)
@@ -146,6 +172,7 @@ async function bootstrap() {
       res.setHeader('Content-Type', record.mimeType);
       res.setHeader('Content-Length', String(bytes.length));
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.send(bytes);
     } catch (error) {

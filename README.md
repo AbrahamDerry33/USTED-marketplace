@@ -104,6 +104,8 @@ cp .env.example .env
 | `APP_URL` | Hosted URL of the application. |
 | `VITE_SCHOOL_EMAIL_DOMAINS` | Optional comma-separated list of extra academic email domains granted the non-blocking **Verified Student** badge (`.edu` and `.edu.gh` are built-in). |
 | `VITE_GOOGLE_MAPS_API_KEY` | Google Maps JavaScript API key for `/campus-map`. |
+| `VITE_API_BASE_URL` | Optional HTTPS URL of your hosted Express `server.ts` backend when deploying the static `dist/` bundle separately (e.g., Netlify). |
+| `ALLOWED_ORIGIN` | Optional comma-separated origins allowed by `server.ts` `/api/*` CORS middleware (defaults to `APP_URL`, `localhost`, `*.netlify.app`, `*.web.app`, `*.firebaseapp.com`, and `*.run.app`). |
 | `VITE_RECAPTCHA_SITE_KEY` | Optional Firebase App Check reCAPTCHA v3 site key. |
 | `VITE_USE_EMULATORS` | Set to `"true"` to connect client SDKs to local Firebase Emulators. |
 | `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD` | Cloud SQL PostgreSQL runtime connection credentials. |
@@ -131,6 +133,12 @@ Build the production frontend bundle and run in production mode:
 npm run build
 npm start
 ```
+
+### Static Hosting (Netlify / Firebase Hosting) Notes
+
+If you deploy only the static Vite output (`dist/`) to Netlify or Firebase Hosting without running `server.ts`:
+- Set `VITE_GOOGLE_MAPS_API_KEY` in your host's build environment variables to enable the interactive map canvas on `/campus-map`.
+- Either enable Firebase Storage on project `infinite-mercury-wbcxw` (and deploy `storage.rules`) **or** set `VITE_API_BASE_URL` to your running `server.ts` HTTPS URL so photo uploads (`/api/media/upload`), AI Hub (`/api/chat/*`, `/api/video/*`, `/live`), and Maps Grounding (`/api/maps/*`) work from your static domain.
 
 ### Verification Commands
 

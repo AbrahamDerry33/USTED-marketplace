@@ -1,3 +1,4 @@
+import { buildApiUrl } from '../lib/apiConfig';
 import { auth } from '../lib/firebase';
 import type {
   ChatModelId,
@@ -80,10 +81,18 @@ async function authFetch<T>(url: string, init?: RequestInit): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(url, {
-    ...init,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(buildApiUrl(url), {
+      ...init,
+      headers,
+    });
+  } catch {
+    throw new AiApiError(
+      'Unable to reach the Campus Market backend server. Check your internet connection or VITE_API_BASE_URL.',
+      503
+    );
+  }
 
   const payload = (await response.json().catch(() => ({}))) as {
     error?: string;
@@ -91,6 +100,13 @@ async function authFetch<T>(url: string, init?: RequestInit): Promise<T> {
   };
 
   if (!response.ok) {
+    if (response.status === 404 && !payload.error) {
+      throw new AiApiError(
+        'Backend endpoint not found (HTTP 404). This static host does not serve /api/* routes — deploy the Node server (npm start) or configure VITE_API_BASE_URL.',
+        404
+      );
+    }
+
     throw new AiApiError(
       payload.error || `Request failed (${response.status}).`,
       response.status,

@@ -1,11 +1,12 @@
 import { getDownloadURL, ref, uploadBytesResumable, type UploadTask } from 'firebase/storage';
+import { buildApiUrl } from './apiConfig';
 import { auth, storage } from './firebase';
 
 export type UploadPurpose = 'listing' | 'receipt';
 
-const STORAGE_STALL_TIMEOUT_MS = 4000;
-const STORAGE_TOTAL_TIMEOUT_MS = 15000;
-const BACKEND_UPLOAD_TIMEOUT_MS = 25000;
+const STORAGE_STALL_TIMEOUT_MS = 8000;
+const STORAGE_TOTAL_TIMEOUT_MS = 25000;
+const BACKEND_UPLOAD_TIMEOUT_MS = 45000;
 const MAX_DIMENSION_PX = 1600;
 const COMPRESS_SKIP_BYTES = 200 * 1024;
 
@@ -17,6 +18,27 @@ export function resetStorageAvailabilityCache(): void {
 
 export function isStorageUnavailableForSession(): boolean {
   return storageUnavailableForSession;
+}
+
+export function formatBackendUploadError(status: number, serverError?: string): string {
+  const cleanServerError = serverError?.trim();
+  if (cleanServerError) {
+    return cleanServerError;
+  }
+
+  if (status === 404) {
+    return 'Photo upload service unavailable (HTTP 404). Firebase Storage is not enabled on this project and this static host cannot serve /api/media/upload. Deploy with the full-stack server (npm start), set VITE_API_BASE_URL, or enable Firebase Storage.';
+  }
+
+  if (status === 401) {
+    return 'Sign in with a verified email to upload photos (HTTP 401).';
+  }
+
+  if (status === 413) {
+    return 'Selected photo is too large to upload (HTTP 413). Choose an image under 5 MB.';
+  }
+
+  return `Photo upload failed (HTTP ${status}).`;
 }
 
 function isStorageFallbackError(error: unknown): boolean {
@@ -250,11 +272,12 @@ export async function uploadViaBackendMediaApi(
     mimeType: file.type,
     dataBase64,
   });
+  const uploadUrl = buildApiUrl('/api/media/upload');
 
   if (typeof XMLHttpRequest !== 'undefined') {
     return new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/media/upload', true);
+      xhr.open('POST', uploadUrl, true);
       xhr.timeout = BACKEND_UPLOAD_TIMEOUT_MS;
       xhr.setRequestHeader('Content-Type', 'application/json');
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
@@ -271,7 +294,7 @@ export async function uploadViaBackendMediaApi(
         try {
           parsed = JSON.parse(xhr.responseText || '{}') as { url?: string; error?: string };
         } catch {
-          // Ignore JSON parse error
+          // Ignore non-JSON error pages (e.g., static 404 HTML from Netlify)
         }
 
         if (xhr.status >= 200 && xhr.status < 300 && typeof parsed.url === 'string') {
@@ -279,10 +302,15 @@ export async function uploadViaBackendMediaApi(
           resolve(parsed.url);
           return;
         }
-        reject(new Error(parsed.error || `Photo upload failed (HTTP ${xhr.status}).`));
+        reject(new Error(formatBackendUploadError(xhr.status, parsed.error)));
       };
 
-      xhr.onerror = () => reject(new Error('Network error while uploading photo.'));
+      xhr.onerror = () =>
+        reject(
+          new Error(
+            'Network error while uploading photo. Check your internet connection or VITE_API_BASE_URL.'
+          )
+        );
       xhr.ontimeout = () => reject(new Error('Photo upload timed out. Please try again.'));
       xhr.send(payload);
     });
@@ -291,7 +319,7 @@ export async function uploadViaBackendMediaApi(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), BACKEND_UPLOAD_TIMEOUT_MS);
   try {
-    const response = await fetch('/api/media/upload', {
+    const response = await fetch(uploadUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -302,7 +330,7 @@ export async function uploadViaBackendMediaApi(
     });
     const parsed = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
     if (!response.ok || !parsed.url) {
-      throw new Error(parsed.error || `Photo upload failed (HTTP ${response.status}).`);
+      throw new Error(formatBackendUploadError(response.status, parsed.error));
     }
     onProgress?.(100);
     return parsed.url;
@@ -361,18 +389,23 @@ export async function uploadImageBatch(params: {
     params.onProgress(Math.round(sum / params.files.length));
   };
 
-  return Promise.all(
-    params.files.map((file, index) =>
-      uploadImageWithFallback({
-        file,
-        storagePath: params.buildStoragePath(file, index),
-        purpose: params.purpose,
-        deps: params.deps,
-        onProgress: (pct) => {
-          fileProgress[index] = Math.max(0, Math.min(100, pct));
-          reportAggregate();
-        },
-      })
-    )
-  );
+  const urls: string[] = [];
+  for (let index = 0; index < params.files.length; index++) {
+    const file = params.files[index];
+    const url = await uploadImageWithFallback({
+      file,
+      storagePath: params.buildStoragePath(file, index),
+      purpose: params.purpose,
+      deps: params.deps,
+      onProgress: (pct) => {
+        fileProgress[index] = Math.max(0, Math.min(100, pct));
+        reportAggregate();
+      },
+    });
+    fileProgress[index] = 100;
+    reportAggregate();
+    urls.push(url);
+  }
+
+  return urls;
 }

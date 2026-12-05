@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, PhoneOff, Radio, Send } from 'lucide-react';
+import { buildWsUrl } from '../lib/apiConfig';
 import { getVerifiedBearerToken } from '../services/aiClient';
 
 type VoiceOption = 'Zephyr' | 'Puck' | 'Charon' | 'Kore' | 'Fenrir';
@@ -191,10 +192,7 @@ export function LiveVoicePanel() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
 
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/live?token=${encodeURIComponent(
-        token
-      )}&voice=${encodeURIComponent(voice)}`;
+      const wsUrl = buildWsUrl('/live', { token, voice });
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
