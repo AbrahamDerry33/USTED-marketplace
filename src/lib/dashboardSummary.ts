@@ -1,6 +1,6 @@
 import type { FavoriteItem, Listing, Order, OrderStatus } from '../types/marketplace';
 
-export type DashboardTab = 'buyer' | 'seller' | 'advertising';
+export type DashboardTab = 'buyer' | 'seller' | 'advertising' | 'admin';
 
 export type BuyerOrderFilter = 'all' | 'active' | 'completed' | 'closed';
 
@@ -105,11 +105,17 @@ function toSafeWholePesewas(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
-export function parseDashboardTab(raw: string | null | undefined): DashboardTab {
+export function parseDashboardTab(
+  raw: string | null | undefined,
+  options?: { isAdmin?: boolean }
+): DashboardTab {
   const normalized = raw?.trim().toLowerCase();
   if (normalized === 'seller') return 'seller';
   if (normalized === 'advertising' || normalized === 'boost' || normalized === 'ads') {
     return 'advertising';
+  }
+  if (normalized === 'admin' && options?.isAdmin) {
+    return 'admin';
   }
   return 'buyer';
 }

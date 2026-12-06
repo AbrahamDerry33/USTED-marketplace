@@ -51,6 +51,10 @@ export const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'
 export const MIN_PRICE_PESEWAS = 100; // GHS 1.00
 export const MAX_PRICE_PESEWAS = 100_000_000; // GHS 1,000,000.00
 
+export const CLOTHING_SIZE_PRESETS = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'One Size'] as const;
+export const MAX_CLOTHING_SIZE_LENGTH = 30;
+export const MAX_CLOTHING_COLOR_LENGTH = 40;
+
 /**
  * Recognized academic domains eligible for the optional "Verified Student" badge.
  * Any domain ending in `.edu` or `.edu.gh` is also recognized automatically.

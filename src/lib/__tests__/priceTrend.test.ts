@@ -42,6 +42,7 @@ describe('buildCategoryPriceTrend', () => {
     );
 
     expect(summary.listingCount).toBe(3);
+    expect(summary.hasSufficientData).toBe(true);
     expect(summary.points.map((p) => p.dateKey)).toEqual(['2026-11-02', '2026-11-15']);
     expect(summary.points[0].avgPricePesewas).toBe(15000);
     expect(summary.points[0].count).toBe(2);
@@ -56,12 +57,24 @@ describe('buildCategoryPriceTrend', () => {
     expect(summary.currentVsAvgPercent).toBe(-10);
   });
 
-  it('returns empty summary when no listings exist in the 30-day window', () => {
-    const summary = buildCategoryPriceTrend([], 12000, { days: 30, now });
-    expect(summary.points).toEqual([]);
-    expect(summary.overallAvgPesewas).toBeNull();
-    expect(summary.listingCount).toBe(0);
-    expect(summary.deltaPercent).toBeNull();
-    expect(summary.currentVsAvgPercent).toBeNull();
+  it('marks fewer than 3 listings in the 30-day window as insufficient for price comparison', () => {
+    const emptySummary = buildCategoryPriceTrend([], 12000, { days: 30, now });
+    expect(emptySummary.points).toEqual([]);
+    expect(emptySummary.overallAvgPesewas).toBeNull();
+    expect(emptySummary.listingCount).toBe(0);
+    expect(emptySummary.hasSufficientData).toBe(false);
+    expect(emptySummary.deltaPercent).toBeNull();
+    expect(emptySummary.currentVsAvgPercent).toBeNull();
+
+    const twoItemSummary = buildCategoryPriceTrend(
+      [
+        { pricePesewas: 23300, status: 'active', createdAt: new Date('2026-11-16T10:00:00.000Z') },
+        { pricePesewas: 18000, status: 'active', createdAt: new Date('2026-11-15T10:00:00.000Z') },
+      ],
+      23300,
+      { days: 30, now }
+    );
+    expect(twoItemSummary.listingCount).toBe(2);
+    expect(twoItemSummary.hasSufficientData).toBe(false);
   });
 });

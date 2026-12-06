@@ -26,6 +26,7 @@ import {
   Truck,
   XCircle,
 } from 'lucide-react';
+import { CancellationSummaryCard } from './CancellationSummaryCard';
 import { MoMoPayoutSettingsCard } from './MoMoPayoutSettingsCard';
 import { CATEGORY_LABEL_MAP, LISTING_STATUS_LABELS } from '../config/marketplace';
 import { useAuth } from '../context/AuthContext';
@@ -41,6 +42,10 @@ import {
   resolveNormalizedPaymentStatus,
 } from '../lib/localPayments';
 import { formatGhs } from '../lib/money';
+import {
+  formatCancellationActorRole,
+  getCancellationReasonLabel,
+} from '../lib/orderCancellation';
 import {
   buildWeeklySalesPerformance,
   formatCompactGhsAxis,
@@ -561,7 +566,18 @@ export function SellerDashboard({
   );
 
   if (variant === 'analytics') {
-    return chartCard;
+    return (
+      <div className="space-y-6">
+        {chartCard}
+        {!loading && (
+          <CancellationSummaryCard
+            orders={orders}
+            title="Cancellation Reasons Breakdown"
+            subtitle="Counts by standardized reason across your cancelled incoming orders."
+          />
+        )}
+      </div>
+    );
   }
 
   return (
@@ -697,8 +713,9 @@ export function SellerDashboard({
 
       {!profile?.momoNumber && (
         <p className="text-xs text-amber-950 bg-amber-50 border border-amber-300 rounded-lg px-4 py-2.5">
-          Add your preferred MTN MoMo, Telecel Cash, or ATMoney number above so student buyers can
-          pre-pay for your listings cleanly.
+          Add your preferred MTN MoMo, Telecel Cash, or ATMoney number above to enable Mobile
+          Money Pre-Payment on your listings. Without a MoMo number, buyers default to Pay on
+          Campus Meetup (Cash or MoMo in person).
         </p>
       )}
 
@@ -909,6 +926,15 @@ export function SellerDashboard({
       {/* Weekly Total Sales vs. Orders Recharts Chart */}
       {chartCard}
 
+      {/* Seller Cancellation Reason Breakdown */}
+      {!loading && (
+        <CancellationSummaryCard
+          orders={orders}
+          title="Cancellation Reasons Breakdown"
+          subtitle="Counts by standardized reason across your cancelled incoming orders."
+        />
+      )}
+
       {/* Incoming Orders List */}
       <section
         aria-labelledby="seller-incoming-orders-heading"
@@ -1086,6 +1112,20 @@ export function SellerDashboard({
                         </strong>
                       </span>
                     </div>
+
+                    {order.status === 'cancelled' && (
+                      <div className="mt-1.5 bg-red-50/70 border border-red-200 rounded-lg px-3 py-2 text-xs space-y-0.5">
+                        <p className="font-semibold text-red-950">
+                          Cancelled by {formatCancellationActorRole(order)} · Reason:{' '}
+                          {getCancellationReasonLabel(order.cancellationReason)}
+                        </p>
+                        {order.cancellationNote && (
+                          <p className="text-zinc-800">
+                            Note: &ldquo;{order.cancellationNote}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2 shrink-0">

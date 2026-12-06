@@ -255,6 +255,18 @@
           "maxLength": 80,
           "description": "Optional campus pickup or meetup location note shown on listing and spotlight cards."
         },
+        "size": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Optional item size when category is clothing."
+        },
+        "color": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Optional item color when category is clothing."
+        },
         "boostTier": {
           "type": "string",
           "enum": ["24h_spotlight", "3d_campus", "7d_feature"],
@@ -303,6 +315,13 @@
           "minLength": 3,
           "maxLength": 80,
           "description": "Mobile Money transaction reference for the boost payment."
+        },
+        "lastCancelledOrderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Order ID that last restored this reserved or sold listing back to active upon cancellation."
         },
         "createdAt": {
           "type": "string",
@@ -476,6 +495,29 @@
         "cancelledAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "cancellationReason": {
+          "type": "string",
+          "enum": [
+            "change_of_taste",
+            "not_satisfied_details",
+            "agreed_different_terms",
+            "found_other_option",
+            "other"
+          ],
+          "description": "Standardized cancellation reason category chosen when cancelling the order."
+        },
+        "cancellationNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional sanitized note explaining why the order was cancelled."
+        },
+        "cancelledBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user who cancelled the order."
         },
         "status": {
           "type": "string",

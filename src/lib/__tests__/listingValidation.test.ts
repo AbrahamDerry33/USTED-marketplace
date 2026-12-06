@@ -4,8 +4,10 @@ import {
   countListingsByCategory,
   countListingsByCondition,
   filterListings,
+  formatListingTitle,
   isAcademicStudentEmail,
   isAllowedSchoolEmail,
+  isPermanentHttpsImageUrl,
   isValidEmailAddress,
   isValidFirestoreId,
   parseCategoryFilterParam,
@@ -16,6 +18,7 @@ import {
   parseSortOptionParam,
   stripHtmlTags,
   validateListingForm,
+  validateListingImageUrls,
 } from '../listingValidation';
 import { CAMPUS_LIBRARY_MEETUP_PRESETS } from '../../config/marketplace';
 import type { Listing } from '../../types/marketplace';
@@ -372,5 +375,142 @@ describe('listingValidation helpers', () => {
     expect(isValidFirestoreId('../bad-id')).toBe(false);
     expect(isValidFirestoreId('')).toBe(false);
     expect(isValidFirestoreId('x'.repeat(129))).toBe(false);
+  });
+
+  it('requires permanent https:// photo URLs and blocks blob: or empty URLs for listings and orders', () => {
+    expect(isPermanentHttpsImageUrl('https://api.example.com/api/media/0123456789abcdef0123456789abcdef')).toBe(
+      true
+    );
+    expect(isPermanentHttpsImageUrl('blob:https://usted-marketplace.netlify.app/abc-123')).toBe(false);
+    expect(isPermanentHttpsImageUrl('')).toBe(false);
+    expect(isPermanentHttpsImageUrl('   ')).toBe(false);
+    expect(isPermanentHttpsImageUrl('data:image/jpeg;base64,/9j/4AAQ')).toBe(false);
+    expect(isPermanentHttpsImageUrl('http://insecure.example.com/photo.jpg')).toBe(false);
+    expect(isPermanentHttpsImageUrl('/api/media/0123456789abcdef0123456789abcdef')).toBe(false);
+
+    expect(
+      validateListingImageUrls(['https://api.example.com/api/media/0123456789abcdef0123456789abcdef'], {
+        context: 'listing',
+      })
+    ).toBeNull();
+    expect(
+      validateListingImageUrls(['blob:https://usted-marketplace.netlify.app/abc'], {
+        context: 'listing',
+      })
+    ).toMatch(/blob:/i);
+    expect(
+      validateListingImageUrls([''], {
+        context: 'listing',
+      })
+    ).toMatch(/empty/i);
+
+    expect(
+      validateListingImageUrls([], {
+        context: 'order',
+      })
+    ).toMatch(/Order blocked/i);
+    expect(
+      validateListingImageUrls(['blob:https://usted-marketplace.netlify.app/abc'], {
+        context: 'order',
+      })
+    ).toMatch(/Order blocked.*blob:/i);
+    expect(
+      validateListingImageUrls(['https://api.example.com/ok.jpg', '   '], {
+        context: 'order',
+      })
+    ).toMatch(/Order blocked.*empty/i);
+  });
+
+  it('auto-capitalizes listing titles cleanly while preserving acronyms and model numbers', () => {
+    expect(formatListingTitle('polo shirt')).toBe('Polo Shirt');
+    expect(formatListingTitle('  polo   shirt  ')).toBe('Polo Shirt');
+    expect(formatListingTitle('POLO SHIRT FOR MEN')).toBe('Polo Shirt for Men');
+    expect(formatListingTitle('mens nike hoodie in navy blue')).toBe(
+      'Mens Nike Hoodie in Navy Blue'
+    );
+    expect(formatListingTitle('t-shirt for men')).toBe('T-Shirt for Men');
+    expect(formatListingTitle('hoodie')).toBe('Hoodie');
+    expect(formatListingTitle('<b>TI-84 Plus CE Calculator</b>')).toBe(
+      'TI-84 Plus CE Calculator'
+    );
+    expect(formatListingTitle('Electric Kettle 1.7L')).toBe('Electric Kettle 1.7L');
+    expect(formatListingTitle('MacBook Air M1 256GB')).toBe('MacBook Air M1 256GB');
+
+    const clothingForm = validateListingForm(
+      {
+        title: 'polo shirt in navy blue',
+        description: 'Clean cotton polo shirt worn twice on campus.',
+        priceGhs: '120.00',
+        category: 'clothing',
+        condition: 'good',
+        size: ' <b>L</b> ',
+        color: ' Navy Blue ',
+      },
+      1
+    );
+    expect(clothingForm.valid).toBe(true);
+    expect(clothingForm.payload?.title).toBe('Polo Shirt in Navy Blue');
+    expect(clothingForm.payload?.size).toBe('L');
+    expect(clothingForm.payload?.color).toBe('Navy Blue');
+
+    // Ignores size & color when category is not Clothing & Accessories
+    const nonClothingForm = validateListingForm(
+      {
+        title: 'scientific calculator',
+        description: 'Clean Casio calculator ready for exams.',
+        priceGhs: '180.00',
+        category: 'electronics',
+        condition: 'like_new',
+        size: 'L',
+        color: 'Black',
+      },
+      1
+    );
+    expect(nonClothingForm.valid).toBe(true);
+    expect(nonClothingForm.payload?.title).toBe('Scientific Calculator');
+    expect(nonClothingForm.payload?.size).toBeUndefined();
+    expect(nonClothingForm.payload?.color).toBeUndefined();
+
+    // Enforces length limits for clothing size and color
+    const oversizedClothing = validateListingForm(
+      {
+        title: 'oversized hoodie',
+        description: 'Warm hoodie suitable for evening study.',
+        priceGhs: '150.00',
+        category: 'clothing',
+        condition: 'good',
+        size: 'x'.repeat(31),
+        color: 'c'.repeat(41),
+      },
+      1
+    );
+    expect(oversizedClothing.valid).toBe(false);
+    expect(oversizedClothing.errors.size).toBeTruthy();
+    expect(oversizedClothing.errors.color).toBeTruthy();
+
+    // Matches clothing size and color in catalog search
+    const poloListing: Listing = {
+      id: 'polo-1',
+      sellerId: 'u1',
+      sellerName: 'Kwame',
+      title: 'Polo Shirt',
+      description: 'Comfortable cotton polo.',
+      pricePesewas: 23300,
+      category: 'clothing',
+      condition: 'good',
+      size: 'XL',
+      color: 'Navy Blue',
+      images: ['https://example.com/polo.jpg'],
+      status: 'active',
+      createdAt: new Date('2026-12-01T10:00:00Z'),
+      updatedAt: new Date('2026-12-01T10:00:00Z'),
+    };
+    expect(
+      filterListings([poloListing], {
+        query: 'navy xl',
+        minPriceGhs: '',
+        maxPriceGhs: '',
+      }).map((l) => l.id)
+    ).toEqual(['polo-1']);
   });
 });

@@ -33,6 +33,7 @@ import type {
 interface ListingChatCardProps {
   listing: Listing;
   isOwner: boolean;
+  focusInputSignal?: number;
 }
 
 const BUYER_QUICK_QUESTIONS = [
@@ -86,7 +87,11 @@ function formatChatActionError(err: unknown, fallback: string): string {
   return trimmed;
 }
 
-export function ListingChatCard({ listing, isOwner }: ListingChatCardProps) {
+export function ListingChatCard({
+  listing,
+  isOwner,
+  focusInputSignal = 0,
+}: ListingChatCardProps) {
   const { user, profile, isVerified } = useAuth();
   const sellerFirstName = listing.sellerName.trim().split(/\s+/)[0] || 'Seller';
 
@@ -243,6 +248,17 @@ export function ListingChatCard({ listing, isOwner }: ListingChatCardProps) {
     prevMessageCountRef.current = sortedMessages.length;
   }, [sortedMessages.length, activeBuyerId]);
 
+  useEffect(() => {
+    if (!focusInputSignal || focusInputSignal <= 0) return;
+    const input = textareaRef.current;
+    if (!input || document.activeElement === input) return;
+    try {
+      input.focus({ preventScroll: true });
+    } catch {
+      input.focus();
+    }
+  }, [focusInputSignal]);
+
   const offerPresets = useMemo(
     () => buildQuickOfferPresets(listing.pricePesewas),
     [listing.pricePesewas]
@@ -341,7 +357,7 @@ export function ListingChatCard({ listing, isOwner }: ListingChatCardProps) {
     <section
       id="listing-chat"
       aria-label={isOwner ? 'Buyer messages and offers' : `Chat with ${sellerFirstName}`}
-      className="bg-white border border-stone-200 rounded-xl p-5 sm:p-6 space-y-4"
+      className="bg-white border border-stone-200 rounded-xl p-5 sm:p-6 space-y-4 scroll-mt-24"
     >
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">

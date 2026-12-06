@@ -3,6 +3,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -17,22 +18,35 @@ import { httpsCallable } from 'firebase/functions';
 import { resolveRenderableMediaUrl } from '../lib/apiConfig';
 import { db, functions, handleFirestoreError, OperationType } from '../lib/firebase';
 import { uploadImageWithFallback } from '../lib/imageUpload';
-import { isValidFirestoreId, stripHtmlTags } from '../lib/listingValidation';
+import {
+  isPermanentHttpsImageUrl,
+  isValidFirestoreId,
+  stripHtmlTags,
+  validateListingImageUrls,
+} from '../lib/listingValidation';
 import {
   calculateLocalOrderAmounts,
   generateHandoverPin,
+  hasSellerMoMoConfigured,
   isValidHandoverPin,
   resolveInitialPaymentStatus,
   resolveNormalizedPaymentStatus,
   validateMoMoProofInput,
 } from '../lib/localPayments';
+import {
+  isValidCancellationReason,
+  resolveCancelledListingStatus,
+  validateCancellationInput,
+} from '../lib/orderCancellation';
 import { findCompletedOrderForSeller } from '../lib/reviews';
 import { getUserPublicProfile } from './usersService';
 import type {
   Listing,
+  ListingStatus,
   LocalPaymentMethod,
   MoMoNetwork,
   Order,
+  OrderCancellationReason,
   OrderPaymentStatus,
   OrderStatus,
   PaymentMethod,
@@ -157,6 +171,17 @@ function mapOrderDoc(
     buyerFlaggedPaidAt: data.buyerFlaggedPaidAt?.toDate ? data.buyerFlaggedPaidAt.toDate() : null,
     status,
     released: Boolean(data.released),
+    cancellationReason: isValidCancellationReason(data.cancellationReason)
+      ? data.cancellationReason
+      : undefined,
+    cancellationNote:
+      typeof data.cancellationNote === 'string' && data.cancellationNote.trim()
+        ? data.cancellationNote.trim()
+        : undefined,
+    cancelledBy:
+      typeof data.cancelledBy === 'string' && data.cancelledBy.trim()
+        ? data.cancelledBy.trim()
+        : undefined,
     createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : null,
     updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : null,
     paidAt: data.paidAt?.toDate ? data.paidAt.toDate() : null,
@@ -188,6 +213,14 @@ export async function createLocalOrder(params: {
     throw new Error('This listing is no longer available for checkout.');
   }
 
+  const listingPhotoError = validateListingImageUrls(listing.images, {
+    context: 'order',
+    minCount: 1,
+  });
+  if (listingPhotoError) {
+    throw new Error(listingPhotoError);
+  }
+
   const split = calculateLocalOrderAmounts(listing.pricePesewas);
   const handoverPin = generateHandoverPin();
   const initialPaymentStatus = resolveInitialPaymentStatus(paymentMethod);
@@ -200,6 +233,12 @@ export async function createLocalOrder(params: {
     sellerProfile = await getUserPublicProfile(listing.sellerId);
   } catch {
     sellerProfile = null;
+  }
+
+  if (paymentMethod === 'momo_prepayment' && !hasSellerMoMoConfigured(sellerProfile)) {
+    throw new Error(
+      'Mobile Money Pre-Payment is unavailable until the seller adds a MoMo number to their profile. Choose Pay on Campus Meetup instead.'
+    );
   }
 
   const path = `orders/${orderRef.id}`;
@@ -424,19 +463,69 @@ export async function markLocalOrderShipped(orderId: string): Promise<void> {
 }
 
 /**
- * Seller cancels a pending local order directly in Firestore.
+ * Cancels an order with a standardized cancellation reason category and optional buyer/seller note,
+ * resets `released` to false, records `cancelledBy` and `cancelledAt`, and atomically restores the
+ * associated listing back to `active` if it was marked `reserved` or `sold`.
  */
-export async function cancelLocalOrder(orderId: string): Promise<void> {
-  if (!isValidFirestoreId(orderId)) {
-    throw new Error('Invalid order ID.');
+export async function cancelOrderWithReason(params: {
+  orderId: string;
+  listingId?: string;
+  actorUid: string;
+  reason: OrderCancellationReason;
+  note?: string;
+}): Promise<void> {
+  if (!isValidFirestoreId(params.orderId) || !isValidFirestoreId(params.actorUid)) {
+    throw new Error('Invalid order or user ID.');
   }
-  const path = `orders/${orderId}`;
+
+  const validation = validateCancellationInput({
+    reason: params.reason,
+    note: params.note,
+  });
+  if (!validation.valid || !validation.data) {
+    throw new Error(validation.error || 'Please select a cancellation reason.');
+  }
+
+  const path = `orders/${params.orderId}`;
   try {
-    await updateDoc(doc(db, 'orders', orderId), {
+    const orderRef = doc(db, 'orders', params.orderId);
+    const orderSnap = await getDoc(orderRef);
+    if (!orderSnap.exists()) {
+      throw new Error('Order could not be found.');
+    }
+
+    const orderData = orderSnap.data();
+    const resolvedListingId = String(orderData.listingId || params.listingId || '');
+
+    const batch = writeBatch(db);
+    batch.update(orderRef, {
       status: 'cancelled',
+      released: false,
+      cancellationReason: validation.data.reason,
+      ...(validation.data.note ? { cancellationNote: validation.data.note } : {}),
+      cancelledBy: params.actorUid,
       cancelledAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    if (isValidFirestoreId(resolvedListingId)) {
+      const listingRef = doc(db, 'listings', resolvedListingId);
+      const listingSnap = await getDoc(listingRef);
+      if (listingSnap.exists()) {
+        const nextListingStatus = resolveCancelledListingStatus(
+          listingSnap.data()?.status as ListingStatus | undefined
+        );
+        if (nextListingStatus === 'active') {
+          batch.update(listingRef, {
+            status: 'active',
+            lastCancelledOrderId: params.orderId,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    }
+
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -496,8 +585,19 @@ export async function confirmCampusHandoverWithPin(params: {
  */
 export async function createOrder(
   listingId: string,
-  callbackUrl?: string
+  callbackUrl?: string,
+  listingImages?: readonly string[]
 ): Promise<CreateOrderResult> {
+  if (listingImages !== undefined) {
+    const listingPhotoError = validateListingImageUrls(listingImages, {
+      context: 'order',
+      minCount: 1,
+    });
+    if (listingPhotoError) {
+      throw new Error(listingPhotoError);
+    }
+  }
+
   const callable = httpsCallable<
     { listingId: string; callbackUrl?: string },
     CreateOrderResult
@@ -571,6 +671,15 @@ export async function submitPaymentReceipt(params: {
   receiptImageUrl?: string;
   receiptNote?: string;
 }): Promise<{ orderId: string; status: OrderStatus; receiptStatus: ReceiptStatus }> {
+  if (
+    params.receiptImageUrl !== undefined &&
+    !isPermanentHttpsImageUrl(params.receiptImageUrl)
+  ) {
+    throw new Error(
+      'Receipt screenshot URL cannot be empty or a blob: URL and must be a permanent https:// link.'
+    );
+  }
+
   const callable = httpsCallable<
     {
       orderId: string;
@@ -664,6 +773,31 @@ export function subscribeSellerOrders(
     where('sellerId', '==', sellerId),
     orderBy('createdAt', 'desc')
   );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map(mapOrderDoc));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+/**
+ * Admin-only real-time subscription to platform-wide orders and cancellations (capped at 200 recent orders).
+ */
+export function subscribeAllOrdersForAdmin(
+  onData: (orders: Order[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = 'orders';
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
 
   return onSnapshot(
     q,

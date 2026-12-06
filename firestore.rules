@@ -145,9 +145,11 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'sellerId', 'sellerName', 'sellerVerifiedStudent', 'title', 'description',
           'pricePesewas', 'category', 'condition', 'images', 'status', 'pickupNote',
+          'size', 'color',
           'boostTier', 'boostStatus', 'boostStartedAt', 'boostExpiresAt',
           'boostImpressions', 'boostClicks', 'boostAmountPesewas',
           'boostPaymentNetwork', 'boostPaymentPhone', 'boostPaymentReference',
+          'lastCancelledOrderId',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -167,6 +169,8 @@ service cloud.firestore {
         && (data.images.size() < 5 || isValidImageUrl(data.images[4]))
         && data.status in ['active', 'reserved', 'sold', 'removed']
         && (!('pickupNote' in data) || (data.pickupNote is string && data.pickupNote.size() >= 2 && data.pickupNote.size() <= 80))
+        && (!('size' in data) || (data.category == 'clothing' && data.size is string && data.size.size() >= 1 && data.size.size() <= 30))
+        && (!('color' in data) || (data.category == 'clothing' && data.color is string && data.color.size() >= 1 && data.color.size() <= 40))
         && (!('boostTier' in data) || data.boostTier in ['24h_spotlight', '3d_campus', '7d_feature'])
         && (!('boostStatus' in data) || data.boostStatus in ['active', 'paused'])
         && (!('boostStartedAt' in data) || data.boostStartedAt is timestamp)
@@ -177,6 +181,7 @@ service cloud.firestore {
         && (!('boostPaymentNetwork' in data) || data.boostPaymentNetwork in ['mtn', 'telecel', 'at'])
         && (!('boostPaymentPhone' in data) || isValidGhanaPhone(data.boostPaymentPhone))
         && (!('boostPaymentReference' in data) || (data.boostPaymentReference is string && data.boostPaymentReference.size() >= 3 && data.boostPaymentReference.size() <= 80))
+        && (!('lastCancelledOrderId' in data) || isValidId(data.lastCancelledOrderId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -268,7 +273,8 @@ service cloud.firestore {
           'receiptSubmittedAt', 'buyerFlaggedPaidAt',
           'sellerMoMoNetwork', 'sellerMoMoNumber', 'sellerMoMoAccountName',
           'handoverPinSet', 'handoverPin',
-          'status', 'released', 'createdAt', 'updatedAt',
+          'status', 'released', 'cancellationReason', 'cancellationNote', 'cancelledBy',
+          'createdAt', 'updatedAt',
           'paidAt', 'shippedAt', 'completedAt', 'releasedAt', 'cancelledAt'
         ])
         && isValidId(data.id)
@@ -288,6 +294,15 @@ service cloud.firestore {
         && data.receiptStatus in ['none', 'submitted', 'verified', 'rejected']
         && data.status in ['pending_payment', 'payment_submitted', 'paid', 'shipped', 'completed', 'cancelled', 'disputed', 'refunded']
         && data.released is bool
+        && (!('cancellationReason' in data) || data.cancellationReason in [
+          'change_of_taste',
+          'not_satisfied_details',
+          'agreed_different_terms',
+          'found_other_option',
+          'other'
+        ])
+        && (!('cancellationNote' in data) || (data.cancellationNote is string && data.cancellationNote.size() <= 300))
+        && (!('cancelledBy' in data) || isValidId(data.cancelledBy))
         && (!('paystackReference' in data) || (data.paystackReference is string && data.paystackReference.size() <= 128))
         && (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() >= 3 && data.transactionId.size() <= 80))
         && (!('manualReference' in data) || (data.manualReference is string && data.manualReference.size() >= 3 && data.manualReference.size() <= 80))
@@ -521,6 +536,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'pricePesewas', 'category',
               'condition', 'images', 'status', 'pickupNote',
+              'size', 'color',
               'sellerName', 'sellerVerifiedStudent', 'updatedAt'
             ])
             && !isBannedUser()
@@ -575,6 +591,30 @@ service cloud.firestore {
               || (!('boostClicks' in existing()) && incoming().boostClicks == 1)
               || ('boostClicks' in existing() && (incoming().boostClicks == existing().boostClicks || incoming().boostClicks == existing().boostClicks + 1))
             )
+          ) ||
+          (
+            (existing().status == 'reserved' || existing().status == 'sold')
+            && incoming().status == 'active'
+            && incoming().id == existing().id
+            && incoming().sellerId == existing().sellerId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && !isBannedUser()
+            && 'lastCancelledOrderId' in incoming()
+            && isValidId(incoming().lastCancelledOrderId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastCancelledOrderId', 'updatedAt'])
+            && exists(/databases/$(database)/documents/orders/$(incoming().lastCancelledOrderId))
+            && get(/databases/$(database)/documents/orders/$(incoming().lastCancelledOrderId)).data.listingId == listingId
+            && (
+              get(/databases/$(database)/documents/orders/$(incoming().lastCancelledOrderId)).data.buyerId == request.auth.uid
+              || get(/databases/$(database)/documents/orders/$(incoming().lastCancelledOrderId)).data.sellerId == request.auth.uid
+            )
+            && get(/databases/$(database)/documents/orders/$(incoming().lastCancelledOrderId)).data.status in [
+              'pending_payment', 'payment_submitted', 'paid', 'shipped', 'completed'
+            ]
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastCancelledOrderId)).data.status == 'cancelled'
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastCancelledOrderId)).data.cancelledBy == request.auth.uid
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastCancelledOrderId)).data.cancelledAt == request.time
           )
         );
 
@@ -736,15 +776,23 @@ service cloud.firestore {
               'paymentStatus', 'receiptStatus', 'status', 'receiptSubmittedAt', 'buyerFlaggedPaidAt', 'updatedAt'
             ])
           )
-          // 2. Buyer cancels pending order
+          // 2. Buyer cancels active or post-handover order with standardized reason & restores listing
           || (
             request.auth.uid == existing().buyerId
-            && existing().status in ['pending_payment', 'payment_submitted']
+            && existing().status in ['pending_payment', 'payment_submitted', 'paid', 'shipped', 'completed']
             && incoming().status == 'cancelled'
             && incoming().paymentStatus == existing().paymentStatus
             && incoming().released == false
             && incoming().cancelledAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledAt', 'updatedAt'])
+            && 'cancelledBy' in incoming()
+            && incoming().cancelledBy == request.auth.uid
+            && 'cancellationReason' in incoming()
+            && (!exists(/databases/$(database)/documents/listings/$(existing().listingId))
+                || get(/databases/$(database)/documents/listings/$(existing().listingId)).data.status in ['active', 'removed']
+                || getAfter(/databases/$(database)/documents/listings/$(existing().listingId)).data.status == 'active')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'released', 'cancellationReason', 'cancellationNote', 'cancelledBy', 'cancelledAt', 'updatedAt'
+            ])
           )
           // 3. Seller confirms MoMo receipt -> verified / paid
           || (
@@ -808,15 +856,23 @@ service cloud.firestore {
               'status', 'paymentStatus', 'handoverPin', 'released', 'completedAt', 'releasedAt', 'updatedAt'
             ])
           )
-          // 7. Seller cancels pending order
+          // 7. Seller cancels pending or active order with standardized reason & restores listing
           || (
             request.auth.uid == existing().sellerId
-            && existing().status in ['pending_payment', 'payment_submitted']
+            && existing().status in ['pending_payment', 'payment_submitted', 'paid', 'shipped']
             && incoming().status == 'cancelled'
             && incoming().paymentStatus == existing().paymentStatus
             && incoming().released == false
             && incoming().cancelledAt == request.time
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledAt', 'updatedAt'])
+            && 'cancelledBy' in incoming()
+            && incoming().cancelledBy == request.auth.uid
+            && 'cancellationReason' in incoming()
+            && (!exists(/databases/$(database)/documents/listings/$(existing().listingId))
+                || get(/databases/$(database)/documents/listings/$(existing().listingId)).data.status in ['active', 'removed']
+                || getAfter(/databases/$(database)/documents/listings/$(existing().listingId)).data.status == 'active')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'released', 'cancellationReason', 'cancellationNote', 'cancelledBy', 'cancelledAt', 'updatedAt'
+            ])
           )
         );
 

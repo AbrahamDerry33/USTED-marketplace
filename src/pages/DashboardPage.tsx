@@ -1,22 +1,29 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { BarChart3, Megaphone, Plus, ShoppingBag } from 'lucide-react';
+import { BarChart3, Megaphone, Plus, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { AdDashboard } from '../components/AdDashboard';
+import { AdminOrdersPanel } from '../components/AdminOrdersPanel';
 import { BuyerDashboard } from '../components/BuyerDashboard';
 import { SellerDashboard } from '../components/SellerDashboard';
 import { VerifiedStudentBadge } from '../components/VerifiedStudentBadge';
 import { useAuth } from '../context/AuthContext';
 import { useSavedItems } from '../context/SavedItemsContext';
 import { parseDashboardTab, type DashboardTab } from '../lib/dashboardSummary';
+import { isAdminUser } from '../lib/orderCancellation';
 import { subscribeMyListings } from '../services/listingsService';
-import { subscribeBuyerOrders, subscribeSellerOrders } from '../services/ordersService';
+import {
+  subscribeAllOrdersForAdmin,
+  subscribeBuyerOrders,
+  subscribeSellerOrders,
+} from '../services/ordersService';
 import type { Listing, Order } from '../types/marketplace';
 
 export function DashboardPage() {
   const { user, profile, isVerified } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const activeTab: DashboardTab = parseDashboardTab(searchParams.get('tab'));
+  const isAdmin = isAdminUser(profile, user?.email);
+  const activeTab: DashboardTab = parseDashboardTab(searchParams.get('tab'), { isAdmin });
 
   const [buyerOrders, setBuyerOrders] = useState<Order[]>([]);
   const [buyerOrdersLoading, setBuyerOrdersLoading] = useState(true);
@@ -35,6 +42,10 @@ export function DashboardPage() {
   const [myListings, setMyListings] = useState<Listing[]>([]);
   const [listingsLoading, setListingsLoading] = useState(true);
   const [listingsError, setListingsError] = useState('');
+
+  const [adminOrders, setAdminOrders] = useState<Order[]>([]);
+  const [adminOrdersLoading, setAdminOrdersLoading] = useState(false);
+  const [adminOrdersError, setAdminOrdersError] = useState('');
 
   useEffect(() => {
     if (!user || !isVerified) return;
@@ -89,6 +100,30 @@ export function DashboardPage() {
     };
   }, [user, isVerified]);
 
+  useEffect(() => {
+    if (!user || !isVerified || !isAdmin) {
+      setAdminOrders([]);
+      setAdminOrdersLoading(false);
+      return;
+    }
+
+    setAdminOrdersLoading(true);
+    setAdminOrdersError('');
+
+    const unsubAdmin = subscribeAllOrdersForAdmin(
+      (orders) => {
+        setAdminOrders(orders);
+        setAdminOrdersLoading(false);
+      },
+      () => {
+        setAdminOrdersError('Unable to load platform-wide order cancellations right now.');
+        setAdminOrdersLoading(false);
+      }
+    );
+
+    return () => unsubAdmin();
+  }, [user, isVerified, isAdmin]);
+
   const preselectedBoostListingId = searchParams.get('boost');
 
   const handleSelectTab = (nextTab: DashboardTab) => {
@@ -96,7 +131,9 @@ export function DashboardPage() {
     setSearchParams({ tab: nextTab }, { replace: true });
   };
 
-  const tabOrder: DashboardTab[] = ['buyer', 'seller', 'advertising'];
+  const tabOrder: DashboardTab[] = isAdmin
+    ? ['buyer', 'seller', 'advertising', 'admin']
+    : ['buyer', 'seller', 'advertising'];
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     const currentIndex = tabOrder.indexOf(activeTab);
@@ -111,7 +148,7 @@ export function DashboardPage() {
       handleSelectTab('buyer');
     } else if (event.key === 'End') {
       event.preventDefault();
-      handleSelectTab('advertising');
+      handleSelectTab(tabOrder[tabOrder.length - 1]);
     }
   };
 
@@ -165,8 +202,10 @@ export function DashboardPage() {
       <div className="w-full sm:w-auto">
         <div
           role="tablist"
-          aria-label="Switch between Buyer Dashboard, Seller Dashboard, and Advertising & Boosts"
-          className="grid grid-cols-3 w-full sm:w-auto sm:inline-grid p-1 bg-stone-200 rounded-xl gap-1"
+          aria-label="Switch dashboard sections"
+          className={`grid ${
+            isAdmin ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+          } w-full sm:w-auto sm:inline-grid p-1 bg-stone-200 rounded-xl gap-1`}
         >
           <button
             id="dashboard-tab-buyer"
@@ -227,6 +266,28 @@ export function DashboardPage() {
             <Megaphone className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="truncate">Boost Ads</span>
           </button>
+
+          {isAdmin && (
+            <button
+              id="dashboard-tab-admin"
+              type="button"
+              role="tab"
+              aria-label="Switch to Admin Orders and Cancellations"
+              aria-selected={activeTab === 'admin'}
+              aria-controls="dashboard-panel-admin"
+              tabIndex={activeTab === 'admin' ? 0 : -1}
+              onClick={() => handleSelectTab('admin')}
+              onKeyDown={handleTabKeyDown}
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2 sm:px-4 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
+                activeTab === 'admin'
+                  ? 'bg-white text-zinc-900 shadow-xs'
+                  : 'text-zinc-800 hover:text-zinc-950'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Admin Orders</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -286,6 +347,23 @@ export function DashboardPage() {
             listingsLoading={listingsLoading}
             listingsError={listingsError}
             preselectedListingId={preselectedBoostListingId}
+          />
+        </div>
+      )}
+
+      {/* Admin Orders & Cancellations Tab Panel */}
+      {activeTab === 'admin' && isAdmin && (
+        <div
+          id="dashboard-panel-admin"
+          role="tabpanel"
+          aria-labelledby="dashboard-tab-admin"
+          tabIndex={0}
+          className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-900 rounded-xl"
+        >
+          <AdminOrdersPanel
+            orders={adminOrders}
+            loading={adminOrdersLoading}
+            error={adminOrdersError}
           />
         </div>
       )}

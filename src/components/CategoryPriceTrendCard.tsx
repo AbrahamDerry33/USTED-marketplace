@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { bisector, curveMonotoneX, area as d3Area, line as d3Line, scaleLinear, scaleTime } from 'd3';
-import { Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import { BarChart3, Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import { CATEGORY_LABEL_MAP } from '../config/marketplace';
 import { formatGhs } from '../lib/money';
 import {
   buildCategoryPriceTrend,
   formatShortUtcDate,
+  MIN_CATEGORY_PRICE_TREND_LISTINGS,
   type PriceTrendPoint,
 } from '../lib/priceTrend';
 import { getCategoryListingsLast30Days } from '../services/listingsService';
@@ -15,6 +16,7 @@ interface CategoryPriceTrendCardProps {
   category: ListingCategory;
   currentListingId: string;
   currentPricePesewas: number;
+  initialListings?: Listing[];
 }
 
 const CHART_WIDTH = 480;
@@ -37,13 +39,22 @@ export function CategoryPriceTrendCard({
   category,
   currentListingId,
   currentPricePesewas,
+  initialListings,
 }: CategoryPriceTrendCardProps) {
-  const [categoryListings, setCategoryListings] = useState<Listing[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [categoryListings, setCategoryListings] = useState<Listing[]>(initialListings ?? []);
+  const [loading, setLoading] = useState(initialListings === undefined);
   const [loadError, setLoadError] = useState(false);
   const [hoveredPoint, setHoveredPoint] = useState<PriceTrendPoint | null>(null);
 
   useEffect(() => {
+    if (initialListings !== undefined) {
+      setCategoryListings(initialListings);
+      setLoading(false);
+      setLoadError(false);
+      setHoveredPoint(null);
+      return;
+    }
+
     let cancelled = false;
     setLoading(true);
     setLoadError(false);
@@ -69,7 +80,7 @@ export function CategoryPriceTrendCard({
     return () => {
       cancelled = true;
     };
-  }, [category, currentListingId]);
+  }, [category, currentListingId, initialListings]);
 
   const trend = useMemo(
     () => buildCategoryPriceTrend(categoryListings, currentPricePesewas, { days: 30 }),
@@ -179,7 +190,7 @@ export function CategoryPriceTrendCard({
           </p>
         </div>
 
-        {!loading && !loadError && trend.overallAvgPesewas !== null && (
+        {!loading && !loadError && trend.hasSufficientData && trend.overallAvgPesewas !== null && (
           <div className="text-left sm:text-right tabular-nums">
             <span className="text-[11px] text-zinc-500 block">30d Category Avg</span>
             <span className="font-mono text-sm font-semibold text-zinc-900">
@@ -195,10 +206,27 @@ export function CategoryPriceTrendCard({
         <p className="text-xs text-zinc-600 bg-[#FAF9F6] border border-stone-200 rounded-lg px-3.5 py-3">
           Category price history is temporarily unavailable.
         </p>
-      ) : trend.points.length === 0 || !chartGeometry ? (
-        <p className="text-xs text-zinc-600 bg-[#FAF9F6] border border-stone-200 rounded-lg px-3.5 py-3">
-          Not enough recent listings in {categoryLabel} over the last 30 days to chart a trend yet.
-        </p>
+      ) : !trend.hasSufficientData || trend.points.length === 0 || !chartGeometry ? (
+        <div
+          data-trend-state="insufficient"
+          className="flex items-start gap-3 bg-[#FAF9F6] border border-stone-200 rounded-lg px-4 py-3.5"
+        >
+          <BarChart3 className="w-4 h-4 text-emerald-900 shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="space-y-1 text-xs">
+            <p className="font-semibold text-zinc-900">
+              Category price comparisons unlock once more listings are added
+            </p>
+            <p className="text-zinc-600 leading-relaxed">
+              {trend.listingCount === 0
+                ? `There are no active or recent listings in ${categoryLabel} over the last 30 days yet.`
+                : `There ${trend.listingCount === 1 ? 'is' : 'are'} currently ${trend.listingCount} active ${
+                    trend.listingCount === 1 ? 'listing' : 'listings'
+                  } in ${categoryLabel} in the 30-day window.`}{' '}
+              At least {MIN_CATEGORY_PRICE_TREND_LISTINGS} listings are needed to calculate a
+              reliable category average and price trend comparison.
+            </p>
+          </div>
+        </div>
       ) : (
         <>
           {/* Comparison Summary & Interactive Readout */}

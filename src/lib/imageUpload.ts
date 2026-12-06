@@ -1,6 +1,8 @@
 import { getDownloadURL, ref, uploadBytesResumable, type UploadTask } from 'firebase/storage';
+import { ALLOWED_IMAGE_MIME_TYPES, MAX_IMAGE_BYTES } from '../config/marketplace';
 import { buildApiUrl, resolveRenderableMediaUrl } from './apiConfig';
 import { auth, storage } from './firebase';
+import { isPermanentHttpsImageUrl } from './listingValidation';
 import { isPrivatePreviewHost } from './mediaValidation';
 
 export type UploadPurpose = 'listing' | 'receipt';
@@ -21,14 +23,42 @@ export function isStorageUnavailableForSession(): boolean {
   return storageUnavailableForSession;
 }
 
-export function formatBackendUploadError(status: number, serverError?: string): string {
+export function validateSingleUploadFile(file: File): string | null {
+  if (!ALLOWED_IMAGE_MIME_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
+    return `"${file.name}" must be a JPEG, PNG, or WebP image.`;
+  }
+  if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
+    return `"${file.name}" exceeds the 5 MB image size limit.`;
+  }
+  return null;
+}
+
+export function formatBackendUnreachableError(
+  uploadUrl: string,
+  reason: 'network' | 'timeout' = 'network'
+): string {
+  if (reason === 'timeout') {
+    return `Photo upload endpoint (${uploadUrl}) is unreachable (request timed out). Check your internet connection and verify VITE_API_BASE_URL points to a running server.`;
+  }
+  return `Photo upload endpoint (${uploadUrl}) is unreachable. Check your internet connection and verify VITE_API_BASE_URL points to a running server serving /api/media/upload.`;
+}
+
+export function formatBackendUploadError(
+  status: number,
+  serverError?: string,
+  uploadUrl = '/api/media/upload'
+): string {
   const cleanServerError = serverError?.trim();
   if (cleanServerError) {
     return cleanServerError;
   }
 
+  if (status === 0 || status === 502 || status === 503 || status === 504) {
+    return `Photo upload endpoint (${uploadUrl}) is unreachable (HTTP ${status || 'network error'}). Check your internet connection and verify VITE_API_BASE_URL points to a running server.`;
+  }
+
   if (status === 404) {
-    return 'Photo upload service unavailable (HTTP 404). Firebase Storage is not enabled on this project and this static host cannot serve /api/media/upload. Deploy with the full-stack server (npm start), set VITE_API_BASE_URL, or enable Firebase Storage.';
+    return `Photo upload endpoint (${uploadUrl}) is unreachable (HTTP 404). Firebase Storage is not enabled on this project and this host is not serving /api/media/upload. Deploy with the full-stack server (npm start), set VITE_API_BASE_URL, or enable Firebase Storage.`;
   }
 
   if (status === 401) {
@@ -36,7 +66,7 @@ export function formatBackendUploadError(status: number, serverError?: string): 
   }
 
   if (status === 413) {
-    return 'Selected photo is too large to upload (HTTP 413). Choose an image under 5 MB.';
+    return 'Selected photo is too large to upload (HTTP 413). Choose a JPEG, PNG, or WebP image up to 5 MB.';
   }
 
   return `Photo upload failed (HTTP ${status}).`;
@@ -173,6 +203,41 @@ export interface UploadImageDeps {
   ) => Promise<string>;
   compressFile?: (file: File) => Promise<File>;
   useEmulators?: boolean;
+  preferBackend?: boolean;
+}
+
+function validateReturnedUploadUrl(rawUrl: unknown, apiBaseUrl?: string): string {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw new Error('Photo upload endpoint returned an empty image URL.');
+  }
+
+  const resolved = resolveRenderableMediaUrl(rawUrl, { apiBaseUrl });
+  if (/^blob:/i.test(resolved)) {
+    throw new Error('Photo upload endpoint returned a temporary blob: URL instead of a permanent https:// URL.');
+  }
+  if (!isPermanentHttpsImageUrl(resolved)) {
+    throw new Error('Photo upload endpoint must return a permanent https:// image URL.');
+  }
+
+  try {
+    const urlHost = new URL(resolved).hostname;
+    const onExternalSite =
+      typeof window !== 'undefined' &&
+      Boolean(window.location?.hostname) &&
+      !isPrivatePreviewHost(window.location.hostname);
+    if (onExternalSite && isPrivatePreviewHost(urlHost)) {
+      throw new Error(
+        'Upload returned a private AI Studio preview URL that external browsers cannot display. Point VITE_API_BASE_URL to your public Cloud Run service URL.'
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('private AI Studio preview URL')) {
+      throw err;
+    }
+    throw new Error('Photo upload endpoint returned an invalid image URL.');
+  }
+
+  return resolved;
 }
 
 export async function uploadViaFirebaseStorage(
@@ -258,14 +323,23 @@ export async function uploadViaFirebaseStorage(
 export async function uploadViaBackendMediaApi(
   file: File,
   purpose: UploadPurpose,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  options?: { apiBaseUrl?: string; idToken?: string }
 ): Promise<string> {
-  const currentUser = auth.currentUser;
-  if (!currentUser) {
-    throw new Error('Sign in with a verified email to upload photos.');
+  const fileError = validateSingleUploadFile(file);
+  if (fileError) {
+    throw new Error(fileError);
   }
 
-  const token = await currentUser.getIdToken();
+  let token = options?.idToken;
+  if (!token) {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      throw new Error('Sign in with a verified email to upload photos.');
+    }
+    token = await currentUser.getIdToken();
+  }
+
   onProgress?.(10);
   const dataBase64 = await fileToBase64(file);
   const payload = JSON.stringify({
@@ -273,7 +347,7 @@ export async function uploadViaBackendMediaApi(
     mimeType: file.type,
     dataBase64,
   });
-  const uploadUrl = buildApiUrl('/api/media/upload');
+  const uploadUrl = buildApiUrl('/api/media/upload', options?.apiBaseUrl);
 
   if (typeof XMLHttpRequest !== 'undefined') {
     return new Promise<string>((resolve, reject) => {
@@ -298,37 +372,23 @@ export async function uploadViaBackendMediaApi(
           // Ignore non-JSON error pages (e.g., static 404 HTML from Netlify)
         }
 
-        if (xhr.status >= 200 && xhr.status < 300 && typeof parsed.url === 'string') {
-          const finalUrl = resolveRenderableMediaUrl(parsed.url);
+        if (xhr.status >= 200 && xhr.status < 300) {
           try {
-            const urlHost = new URL(finalUrl).hostname;
-            const onExternalSite =
-              typeof window !== 'undefined' && !isPrivatePreviewHost(window.location.hostname);
-            if (onExternalSite && isPrivatePreviewHost(urlHost)) {
-              reject(
-                new Error(
-                  'Upload returned a private AI Studio preview URL that external browsers cannot display. Point VITE_API_BASE_URL to your public Cloud Run service URL or enable Firebase Storage.'
-                )
-              );
-              return;
-            }
-          } catch {
-            // Keep validated URL check below
+            const finalUrl = validateReturnedUploadUrl(parsed.url, options?.apiBaseUrl);
+            onProgress?.(100);
+            resolve(finalUrl);
+          } catch (err) {
+            reject(err instanceof Error ? err : new Error('Invalid upload response URL.'));
           }
-          onProgress?.(100);
-          resolve(finalUrl);
           return;
         }
-        reject(new Error(formatBackendUploadError(xhr.status, parsed.error)));
+        reject(new Error(formatBackendUploadError(xhr.status, parsed.error, uploadUrl)));
       };
 
       xhr.onerror = () =>
-        reject(
-          new Error(
-            'Network error while uploading photo. Check your internet connection or VITE_API_BASE_URL.'
-          )
-        );
-      xhr.ontimeout = () => reject(new Error('Photo upload timed out. Please try again.'));
+        reject(new Error(formatBackendUnreachableError(uploadUrl, 'network')));
+      xhr.ontimeout = () =>
+        reject(new Error(formatBackendUnreachableError(uploadUrl, 'timeout')));
       xhr.send(payload);
     });
   }
@@ -346,12 +406,20 @@ export async function uploadViaBackendMediaApi(
       signal: controller.signal,
     });
     const parsed = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
-    if (!response.ok || !parsed.url) {
-      throw new Error(formatBackendUploadError(response.status, parsed.error));
+    if (!response.ok) {
+      throw new Error(formatBackendUploadError(response.status, parsed.error, uploadUrl));
     }
-    const finalUrl = resolveRenderableMediaUrl(parsed.url);
+    const finalUrl = validateReturnedUploadUrl(parsed.url, options?.apiBaseUrl);
     onProgress?.(100);
     return finalUrl;
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(formatBackendUnreachableError(uploadUrl, 'timeout'));
+    }
+    if (err instanceof TypeError) {
+      throw new Error(formatBackendUnreachableError(uploadUrl, 'network'));
+    }
+    throw err;
   } finally {
     clearTimeout(timeout);
   }
@@ -364,30 +432,53 @@ export async function uploadImageWithFallback(params: {
   onProgress?: (percent: number) => void;
   deps?: UploadImageDeps;
 }): Promise<string> {
+  const fileError = validateSingleUploadFile(params.file);
+  if (fileError) {
+    throw new Error(fileError);
+  }
+
   const compress = params.deps?.compressFile ?? compressImageFile;
   const uploadStorage = params.deps?.uploadStorage ?? uploadViaFirebaseStorage;
   const uploadBackend = params.deps?.uploadBackend ?? uploadViaBackendMediaApi;
   const useEmulators =
     params.deps?.useEmulators ?? import.meta.env.VITE_USE_EMULATORS === 'true';
+  const preferBackend =
+    params.deps?.preferBackend ??
+    (params.purpose === 'listing' && !useEmulators && !params.deps?.uploadStorage);
 
   const preparedFile = await compress(params.file);
 
+  const ensurePermanentUrl = (rawUrl: string): string => {
+    if (!isPermanentHttpsImageUrl(rawUrl)) {
+      throw new Error('Photo upload did not return a permanent https:// image URL.');
+    }
+    return rawUrl.trim();
+  };
+
+  if (preferBackend) {
+    return ensurePermanentUrl(await uploadBackend(preparedFile, params.purpose, params.onProgress));
+  }
+
   if (useEmulators) {
-    return uploadStorage(preparedFile, params.storagePath, params.onProgress);
+    return ensurePermanentUrl(
+      await uploadStorage(preparedFile, params.storagePath, params.onProgress)
+    );
   }
 
   if (storageUnavailableForSession) {
-    return uploadBackend(preparedFile, params.purpose, params.onProgress);
+    return ensurePermanentUrl(await uploadBackend(preparedFile, params.purpose, params.onProgress));
   }
 
   try {
-    return await uploadStorage(preparedFile, params.storagePath, params.onProgress);
+    return ensurePermanentUrl(
+      await uploadStorage(preparedFile, params.storagePath, params.onProgress)
+    );
   } catch (error) {
     if (!isStorageFallbackError(error)) {
       throw error;
     }
     storageUnavailableForSession = true;
-    return uploadBackend(preparedFile, params.purpose, params.onProgress);
+    return ensurePermanentUrl(await uploadBackend(preparedFile, params.purpose, params.onProgress));
   }
 }
 

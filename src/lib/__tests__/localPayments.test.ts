@@ -11,10 +11,13 @@ import {
   canSellerReviewMoMoProof,
   generateHandoverPin,
   generateHandoverQrDataUrl,
+  getCheckoutPaymentMethodAvailability,
+  hasSellerMoMoConfigured,
   isValidHandoverPin,
   matchesHandoverPin,
   ORDER_PAYMENT_STATUS_META,
   parseHandoverQrOrPin,
+  resolveAvailableCheckoutPaymentMethod,
   resolveInitialPaymentStatus,
   resolveNormalizedPaymentStatus,
   validateMoMoProfileInput,
@@ -116,6 +119,38 @@ describe('Ghana Local Payment & Campus Handover Verification', () => {
       expect(split.sellerAmountPesewas).toBe(11922);
       expect(split.commissionPesewas + split.sellerAmountPesewas).toBe(split.amountPesewas);
       expect(() => calculateLocalOrderAmounts(50)).toThrow();
+    });
+
+    it('defaults checkout to Pay on Campus Meetup and marks MoMo Pre-Payment unavailable when seller has no MoMo number', () => {
+      expect(hasSellerMoMoConfigured(null)).toBe(false);
+      expect(hasSellerMoMoConfigured({ momoNumber: '   ' })).toBe(false);
+      expect(hasSellerMoMoConfigured({ momoNumber: '0241234567' })).toBe(true);
+
+      expect(
+        resolveAvailableCheckoutPaymentMethod({
+          selectedPaymentMethod: 'momo_prepayment',
+          sellerProfile: null,
+        })
+      ).toBe('pay_on_meetup');
+      expect(
+        resolveAvailableCheckoutPaymentMethod({
+          selectedPaymentMethod: 'momo_prepayment',
+          sellerProfile: { momoNumber: '0241234567' },
+        })
+      ).toBe('momo_prepayment');
+
+      const withoutMoMo = getCheckoutPaymentMethodAvailability(null, false);
+      expect(withoutMoMo.pay_on_meetup.disabled).toBe(false);
+      expect(withoutMoMo.momo_prepayment.available).toBe(false);
+      expect(withoutMoMo.momo_prepayment.disabled).toBe(true);
+      expect(withoutMoMo.momo_prepayment.badgeText).toBe('Unavailable');
+      expect(withoutMoMo.momo_prepayment.unavailableReason).toMatch(/adds a MoMo number/i);
+
+      const withMoMo = getCheckoutPaymentMethodAvailability({ momoNumber: '0241234567' }, false);
+      expect(withMoMo.momo_prepayment.available).toBe(true);
+      expect(withMoMo.momo_prepayment.disabled).toBe(false);
+      expect(withMoMo.momo_prepayment.badgeText).toBe('Reserve Item');
+      expect(withMoMo.momo_prepayment.unavailableReason).toBeUndefined();
     });
   });
 

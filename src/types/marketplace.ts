@@ -43,6 +43,8 @@ export interface Listing {
   images: string[];
   status: ListingStatus;
   pickupNote?: string;
+  size?: string;
+  color?: string;
   boostTier?: BoostTierId;
   boostStatus?: 'active' | 'paused';
   boostStartedAt?: Date | null;
@@ -53,6 +55,7 @@ export interface Listing {
   boostPaymentNetwork?: MoMoNetwork;
   boostPaymentPhone?: string;
   boostPaymentReference?: string;
+  lastCancelledOrderId?: string;
   createdAt: Date | null;
   updatedAt: Date | null;
 }
@@ -64,6 +67,8 @@ export interface ListingFormValues {
   category: ListingCategory;
   condition: ListingCondition;
   pickupNote?: string;
+  size?: string;
+  color?: string;
 }
 
 export type ListingSortOption = 'newest' | 'price_asc' | 'price_desc';
@@ -159,6 +164,13 @@ export type OrderStatus =
   | 'disputed'
   | 'refunded';
 
+export type OrderCancellationReason =
+  | 'change_of_taste'
+  | 'not_satisfied_details'
+  | 'agreed_different_terms'
+  | 'found_other_option'
+  | 'other';
+
 export type LocalPaymentMethod = 'pay_on_meetup' | 'momo_prepayment';
 
 export type PaymentMethod = LocalPaymentMethod | 'paystack' | 'manual_transfer';
@@ -200,6 +212,9 @@ export interface Order {
   buyerFlaggedPaidAt: Date | null;
   status: OrderStatus;
   released: boolean;
+  cancellationReason?: OrderCancellationReason;
+  cancellationNote?: string;
+  cancelledBy?: string;
   createdAt: Date | null;
   updatedAt: Date | null;
   paidAt: Date | null;

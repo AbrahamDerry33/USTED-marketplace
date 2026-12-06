@@ -29,6 +29,7 @@ import {
   isValidFirestoreId,
   validateImageFiles,
   validateListingForm,
+  validateListingImageUrls,
 } from '../lib/listingValidation';
 import type {
   BoostTierId,
@@ -74,6 +75,8 @@ function mapListingDoc(snapshot: QueryDocumentSnapshot<DocumentData> | { id: str
       : [],
     status: data.status,
     pickupNote: typeof data.pickupNote === 'string' && data.pickupNote ? data.pickupNote : undefined,
+    size: typeof data.size === 'string' && data.size ? data.size : undefined,
+    color: typeof data.color === 'string' && data.color ? data.color : undefined,
     boostTier,
     boostStatus,
     boostStartedAt: data.boostStartedAt?.toDate ? data.boostStartedAt.toDate() : null,
@@ -235,6 +238,9 @@ async function uploadListingImages(
     files,
     purpose: 'listing',
     onProgress,
+    deps: {
+      preferBackend: import.meta.env.VITE_USE_EMULATORS !== 'true',
+    },
     buildStoragePath: (file, index) => {
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
       return `listings/${uid}/${listingId}/${Date.now()}_${index}_${safeName}`;
@@ -270,6 +276,14 @@ export async function createListing(params: {
     params.onProgress
   );
 
+  const imageUrlError = validateListingImageUrls(imageUrls, {
+    context: 'listing',
+    minCount: 1,
+  });
+  if (imageUrlError) {
+    throw new Error(imageUrlError);
+  }
+
   const path = `listings/${listingId}`;
   const rawSellerName = params.sellerName.trim().slice(0, 60);
   const safeSellerName = rawSellerName.length >= 2 ? rawSellerName : 'Campus Seller';
@@ -287,6 +301,8 @@ export async function createListing(params: {
       images: imageUrls,
       status: 'active',
       ...(validation.payload.pickupNote ? { pickupNote: validation.payload.pickupNote } : {}),
+      ...(validation.payload.size ? { size: validation.payload.size } : {}),
+      ...(validation.payload.color ? { color: validation.payload.color } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -296,6 +312,10 @@ export async function createListing(params: {
   }
 }
 
+export type ListingPhotoSlot =
+  | { id: string; kind: 'existing'; url: string }
+  | { id: string; kind: 'file'; file: File };
+
 export async function updateListing(params: {
   uid: string;
   sellerName: string;
@@ -304,29 +324,77 @@ export async function updateListing(params: {
   values: ListingFormValues;
   existingImages: string[];
   newFiles: File[];
+  photoSlots?: ListingPhotoSlot[];
   status: ListingStatus;
   onProgress?: (percent: number) => void;
 }): Promise<void> {
-  if (params.newFiles.length > 0) {
-    const fileError = validateImageFiles(params.newFiles, params.existingImages.length);
+  const orderedSlots: ListingPhotoSlot[] = params.photoSlots
+    ? params.photoSlots
+    : [
+        ...params.existingImages.map((url, idx) => ({
+          id: `existing-${idx}`,
+          kind: 'existing' as const,
+          url,
+        })),
+        ...params.newFiles.map((file, idx) => ({
+          id: `file-${idx}`,
+          kind: 'file' as const,
+          file,
+        })),
+      ];
+
+  const slotExistingUrls = orderedSlots
+    .filter((slot): slot is Extract<ListingPhotoSlot, { kind: 'existing' }> => slot.kind === 'existing')
+    .map((slot) => slot.url);
+  const slotFiles = orderedSlots
+    .filter((slot): slot is Extract<ListingPhotoSlot, { kind: 'file' }> => slot.kind === 'file')
+    .map((slot) => slot.file);
+
+  if (slotFiles.length > 0) {
+    const fileError = validateImageFiles(slotFiles, slotExistingUrls.length);
     if (fileError) {
       throw new Error(fileError);
     }
   }
 
-  const totalImages = params.existingImages.length + params.newFiles.length;
+  const totalImages = orderedSlots.length;
   const validation = validateListingForm(params.values, totalImages);
   if (!validation.valid || !validation.payload) {
     const firstErr = Object.values(validation.errors)[0] || 'Check the listing details.';
     throw new Error(firstErr);
   }
 
+  const existingImageError = validateListingImageUrls(slotExistingUrls, {
+    context: 'listing',
+    minCount: slotFiles.length === 0 ? 1 : 0,
+  });
+  if (existingImageError) {
+    throw new Error(existingImageError);
+  }
+
   const uploadedUrls =
-    params.newFiles.length > 0
-      ? await uploadListingImages(params.uid, params.listingId, params.newFiles, params.onProgress)
+    slotFiles.length > 0
+      ? await uploadListingImages(params.uid, params.listingId, slotFiles, params.onProgress)
       : [];
 
-  const finalImages = [...params.existingImages, ...uploadedUrls].slice(0, 5);
+  let uploadCursor = 0;
+  const finalImages = orderedSlots
+    .map((slot) => {
+      if (slot.kind === 'existing') {
+        return slot.url.trim();
+      }
+      const nextUrl = uploadedUrls[uploadCursor++] ?? '';
+      return nextUrl.trim();
+    })
+    .slice(0, 5);
+
+  const finalImagesError = validateListingImageUrls(finalImages, {
+    context: 'listing',
+    minCount: 1,
+  });
+  if (finalImagesError) {
+    throw new Error(finalImagesError);
+  }
   const path = `listings/${params.listingId}`;
   const rawSellerName = params.sellerName.trim().slice(0, 60);
   const safeSellerName = rawSellerName.length >= 2 ? rawSellerName : 'Campus Seller';
@@ -342,6 +410,8 @@ export async function updateListing(params: {
       images: finalImages,
       status: params.status,
       pickupNote: validation.payload.pickupNote ?? deleteField(),
+      size: validation.payload.size ?? deleteField(),
+      color: validation.payload.color ?? deleteField(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

@@ -133,7 +133,7 @@ export function SellerProfileCard({
     <section
       id="seller-profile"
       aria-label="Seller profile"
-      className="bg-white border border-stone-200 rounded-xl p-5 sm:p-6 space-y-5"
+      className="bg-white border border-stone-200 rounded-xl p-5 sm:p-6 space-y-5 scroll-mt-24"
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3.5 min-w-0">

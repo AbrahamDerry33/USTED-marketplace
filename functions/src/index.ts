@@ -18,6 +18,7 @@ import {
   isSafeCallbackUrl,
   isValidFirestoreId,
   sanitizeReceiptText,
+  validateOrderCancellationInput,
   validateReceiptSubmission,
   verifyPaystackSignature,
   type OrderStatus,
@@ -471,7 +472,35 @@ export const updateOrderStatus = onCall(async (request) => {
         });
       }
     } else if (nextStatus === 'cancelled') {
+      const cancelValidation = validateOrderCancellationInput({
+        reason: request.data?.cancellationReason,
+        note: request.data?.cancellationNote,
+      });
+      if (!cancelValidation.valid || !cancelValidation.data) {
+        throw new HttpsError(
+          'invalid-argument',
+          cancelValidation.error || 'A standardized cancellation reason category is required.'
+        );
+      }
+
+      updates.released = false;
+      updates.cancellationReason = cancelValidation.data.reason;
+      if (cancelValidation.data.note) {
+        updates.cancellationNote = cancelValidation.data.note;
+      }
+      updates.cancelledBy = uid;
       updates.cancelledAt = FieldValue.serverTimestamp();
+
+      const listingRef = db.collection('listings').doc(String(order.listingId));
+      const listingSnap = await tx.get(listingRef);
+      const listingStatus = listingSnap.data()?.status;
+      if (listingSnap.exists && (listingStatus === 'reserved' || listingStatus === 'sold')) {
+        tx.update(listingRef, {
+          status: 'active',
+          lastCancelledOrderId: orderId,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
     }
 
     tx.update(orderRef, updates);

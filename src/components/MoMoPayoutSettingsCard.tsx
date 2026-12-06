@@ -83,6 +83,7 @@ export function MoMoPayoutSettingsCard() {
 
   return (
     <section
+      id="seller-momo-settings"
       aria-labelledby="seller-momo-settings-heading"
       className="bg-white border border-stone-200 rounded-xl p-4 sm:p-6 space-y-4"
     >
@@ -99,8 +100,8 @@ export function MoMoPayoutSettingsCard() {
               Seller Mobile Money Details
             </h2>
             <p className="text-xs text-zinc-700">
-              Shown to buyers who choose Mobile Money Pre-Payment (MTN MoMo, Telecel Cash, or
-              ATMoney).
+              Required to enable Mobile Money Pre-Payment (MTN MoMo, Telecel Cash, or ATMoney) on
+              your listings. Without a MoMo number, buyers default to Pay on Campus Meetup only.
             </p>
           </div>
         </div>

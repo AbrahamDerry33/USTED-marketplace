@@ -10,7 +10,9 @@ import {
   ShoppingBag,
   Star,
   Trash2,
+  XCircle,
 } from 'lucide-react';
+import { CancelOrderModal } from './CancelOrderModal';
 import { CATEGORY_LABEL_MAP, LISTING_STATUS_LABELS } from '../config/marketplace';
 import {
   filterBuyerOrders,
@@ -23,10 +25,16 @@ import {
   resolveNormalizedPaymentStatus,
 } from '../lib/localPayments';
 import { formatGhs } from '../lib/money';
+import {
+  canBuyerCancelOrder,
+  formatCancellationActorRole,
+  getCancellationReasonLabel,
+} from '../lib/orderCancellation';
 import { resolveSavedItems } from '../lib/savedItems';
 import { removeFavorite } from '../services/favoritesService';
 import { getListingById } from '../services/listingsService';
-import type { FavoriteItem, Listing, Order } from '../types/marketplace';
+import { cancelOrderWithReason } from '../services/ordersService';
+import type { FavoriteItem, Listing, Order, OrderCancellationReason } from '../types/marketplace';
 
 interface BuyerDashboardProps {
   userId: string;
@@ -73,6 +81,10 @@ export function BuyerDashboard({
   const [savedListingsLoading, setSavedListingsLoading] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState('');
+  const [cancelTargetOrder, setCancelTargetOrder] = useState<Order | null>(null);
+  const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState('');
+  const [cancelNotice, setCancelNotice] = useState('');
 
   const summary = useMemo(
     () => summarizeBuyerDashboard(orders, favorites),
@@ -270,6 +282,15 @@ export function BuyerDashboard({
             {ordersError}
           </p>
         )}
+        {cancelNotice && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-sm text-emerald-950 bg-emerald-50 border border-emerald-300 rounded-lg px-4 py-3"
+          >
+            {cancelNotice}
+          </p>
+        )}
 
         {ordersLoading ? (
           <div className="space-y-3" aria-label="Loading buyer orders">
@@ -387,9 +408,23 @@ export function BuyerDashboard({
                         {formatGhs(order.amountPesewas)}
                       </span>
                     </div>
+
+                    {order.status === 'cancelled' && (
+                      <div className="mt-1.5 bg-red-50/70 border border-red-200 rounded-lg px-3 py-2 text-xs space-y-0.5">
+                        <p className="font-semibold text-red-950">
+                          Cancelled by {formatCancellationActorRole(order)} · Reason:{' '}
+                          {getCancellationReasonLabel(order.cancellationReason)}
+                        </p>
+                        {order.cancellationNote && (
+                          <p className="text-zinc-800">
+                            Note: &ldquo;{order.cancellationNote}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 shrink-0">
                     <Link
                       to={primaryActionHref}
                       aria-label={`${primaryActionLabel} for ${order.listingTitle}`}
@@ -420,6 +455,23 @@ export function BuyerDashboard({
                       <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>Seller Chat</span>
                     </Link>
+
+                    {canBuyerCancelOrder(order, userId) && (
+                      <button
+                        type="button"
+                        disabled={cancellingOrderId === order.id}
+                        onClick={() => {
+                          setCancelError('');
+                          setCancelNotice('');
+                          setCancelTargetOrder(order);
+                        }}
+                        aria-label={`Cancel order for ${order.listingTitle}`}
+                        className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-2 text-xs font-medium text-red-800 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
+                      >
+                        <XCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Cancel Order</span>
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -565,6 +617,50 @@ export function BuyerDashboard({
           </div>
         )}
       </section>
+
+      <CancelOrderModal
+        order={cancelTargetOrder}
+        actorRole="buyer"
+        submitting={Boolean(cancelTargetOrder && cancellingOrderId === cancelTargetOrder.id)}
+        error={cancelError}
+        onClose={() => {
+          setCancelTargetOrder(null);
+          setCancelError('');
+        }}
+        onConfirm={async ({
+          order,
+          reason,
+          note,
+        }: {
+          order: Order;
+          reason: OrderCancellationReason;
+          note?: string;
+        }) => {
+          setCancellingOrderId(order.id);
+          setCancelError('');
+          try {
+            await cancelOrderWithReason({
+              orderId: order.id,
+              listingId: order.listingId,
+              actorUid: userId,
+              reason,
+              note,
+            });
+            setCancelTargetOrder(null);
+            setCancelNotice(
+              'Order cancelled. Any reserved or sold hold on the listing has been restored to active.'
+            );
+          } catch (err) {
+            setCancelError(
+              err instanceof Error && err.message && !err.message.startsWith('{')
+                ? err.message
+                : 'Unable to cancel order right now.'
+            );
+          } finally {
+            setCancellingOrderId(null);
+          }
+        }}
+      />
     </div>
   );
 }

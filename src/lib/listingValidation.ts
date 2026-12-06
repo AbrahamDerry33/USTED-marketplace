@@ -2,6 +2,8 @@ import {
   ALLOWED_IMAGE_MIME_TYPES,
   CATEGORY_LABEL_MAP,
   CONDITION_LABEL_MAP,
+  MAX_CLOTHING_COLOR_LENGTH,
+  MAX_CLOTHING_SIZE_LENGTH,
   MAX_IMAGE_BYTES,
   MAX_LISTING_IMAGES,
   MAX_PRICE_PESEWAS,
@@ -113,6 +115,93 @@ export function stripHtmlTagsPreserveNewlines(input: string): string {
     .trim();
 }
 
+const TITLE_MINOR_WORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'as',
+  'at',
+  'but',
+  'by',
+  'for',
+  'in',
+  'nor',
+  'of',
+  'on',
+  'or',
+  'so',
+  'the',
+  'to',
+  'up',
+  'via',
+  'with',
+  'yet',
+]);
+
+function capitalizeTitleSegment(segment: string, forceLowercaseTitleMode: boolean): string {
+  if (!forceLowercaseTitleMode && /[A-Z]/.test(segment.slice(1))) {
+    return segment;
+  }
+  const alphaOnly = segment.replace(/[^a-zA-Z]/g, '');
+  if (
+    !forceLowercaseTitleMode &&
+    alphaOnly.length > 0 &&
+    alphaOnly.length <= 4 &&
+    alphaOnly === alphaOnly.toUpperCase()
+  ) {
+    return segment;
+  }
+  return segment.toLowerCase().replace(/[a-zA-Z]/, (ch) => ch.toUpperCase());
+}
+
+export function formatListingTitle(raw: string): string {
+  const cleaned = stripHtmlTags(raw);
+  if (!cleaned) return '';
+
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const alphaWords = words.filter((w) => /[a-zA-Z]/.test(w));
+  const isAllCapsShout =
+    alphaWords.length > 0 &&
+    alphaWords.every((w) => w === w.toUpperCase()) &&
+    (alphaWords.length > 1 || alphaWords[0].replace(/[^a-zA-Z]/g, '').length >= 4);
+
+  return words
+    .map((word, index) => {
+      const isEdge = index === 0 || index === words.length - 1;
+      const plainLower = word.toLowerCase();
+
+      if (!isEdge && TITLE_MINOR_WORDS.has(plainLower)) {
+        return plainLower;
+      }
+
+      if (word.includes('-')) {
+        if (!isAllCapsShout && /[A-Z]/.test(word)) {
+          const parts = word.split('-');
+          const hasAllUpperAlphaPart = parts.some((p) => {
+            const a = p.replace(/[^a-zA-Z]/g, '');
+            return a.length > 0 && a === a.toUpperCase();
+          });
+          if (hasAllUpperAlphaPart || /[A-Z]/.test(word.slice(1))) {
+            return word;
+          }
+        }
+        const parts = word.split('-');
+        return parts
+          .map((part, partIdx) => {
+            const partLower = part.toLowerCase();
+            if (partIdx > 0 && partIdx < parts.length - 1 && TITLE_MINOR_WORDS.has(partLower)) {
+              return partLower;
+            }
+            return capitalizeTitleSegment(part, isAllCapsShout);
+          })
+          .join('-');
+      }
+
+      return capitalizeTitleSegment(word, isAllCapsShout);
+    })
+    .join(' ');
+}
+
 /**
  * Validates any standard email address (e.g. Gmail, Yahoo, Outlook, or university domains)
  * without restricting registration to institutional school domains.
@@ -188,6 +277,75 @@ export function validateImageFiles(files: File[], existingCount = 0): string | n
   return null;
 }
 
+const MAX_IMAGE_URL_LENGTH = 1000;
+
+export function isPermanentHttpsImageUrl(url: unknown): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > MAX_IMAGE_URL_LENGTH) {
+    return false;
+  }
+  if (/^(blob|data):/i.test(trimmed)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function validateListingImageUrls(
+  urls: unknown,
+  options?: {
+    context?: 'listing' | 'order';
+    minCount?: number;
+    maxCount?: number;
+  }
+): string | null {
+  const context = options?.context ?? 'listing';
+  const minCount = options?.minCount ?? MIN_LISTING_IMAGES;
+  const maxCount = options?.maxCount ?? MAX_LISTING_IMAGES;
+
+  if (!Array.isArray(urls)) {
+    return context === 'order'
+      ? 'Order blocked: this listing has missing photo URLs.'
+      : 'Add at least 1 permanent https:// photo before publishing.';
+  }
+
+  if (urls.length < minCount) {
+    return context === 'order'
+      ? 'Order blocked: this listing has no photos (photo URL list is empty).'
+      : `Add at least ${minCount} permanent https:// photo of your item.`;
+  }
+
+  if (urls.length > maxCount) {
+    return `You can upload up to ${maxCount} photos per listing.`;
+  }
+
+  for (const item of urls) {
+    const raw = typeof item === 'string' ? item.trim() : '';
+    if (!raw) {
+      return context === 'order'
+        ? 'Order blocked: this listing contains an empty photo URL.'
+        : 'Listing photos cannot contain empty URLs. Remove or re-upload the photo before publishing.';
+    }
+    if (/^blob:/i.test(raw)) {
+      return context === 'order'
+        ? 'Order blocked: this listing uses a temporary blob: photo URL that has not been permanently uploaded.'
+        : 'Listing photos cannot use temporary blob: URLs. Upload photos via /api/media/upload before publishing.';
+    }
+    if (!isPermanentHttpsImageUrl(raw)) {
+      return context === 'order'
+        ? 'Order blocked: this listing has an invalid photo URL (permanent https:// URL required).'
+        : 'All listing photo URLs must be permanent https:// URLs.';
+    }
+  }
+
+  return null;
+}
+
 export interface ValidatedListingPayload {
   title: string;
   description: string;
@@ -195,6 +353,8 @@ export interface ValidatedListingPayload {
   category: ListingCategory;
   condition: ListingCondition;
   pickupNote?: string;
+  size?: string;
+  color?: string;
 }
 
 export function validateListingForm(
@@ -203,7 +363,7 @@ export function validateListingForm(
 ): { valid: boolean; errors: Record<string, string>; payload?: ValidatedListingPayload } {
   const errors: Record<string, string> = {};
 
-  const title = stripHtmlTags(values.title);
+  const title = formatListingTitle(values.title);
   if (title.length < 3 || title.length > 100) {
     errors.title = 'Title must be between 3 and 100 characters.';
   }
@@ -216,6 +376,17 @@ export function validateListingForm(
   const pickupNote = values.pickupNote ? stripHtmlTags(values.pickupNote).slice(0, 80) : '';
   if (pickupNote.length > 0 && pickupNote.length < 2) {
     errors.pickupNote = 'Pickup spot note must be at least 2 characters (or leave blank).';
+  }
+
+  const isClothing = values.category === 'clothing';
+  const size = isClothing && values.size ? stripHtmlTags(values.size) : '';
+  if (size.length > MAX_CLOTHING_SIZE_LENGTH) {
+    errors.size = `Size must be ${MAX_CLOTHING_SIZE_LENGTH} characters or fewer.`;
+  }
+
+  const color = isClothing && values.color ? stripHtmlTags(values.color) : '';
+  if (color.length > MAX_CLOTHING_COLOR_LENGTH) {
+    errors.color = `Color must be ${MAX_CLOTHING_COLOR_LENGTH} characters or fewer.`;
   }
 
   const pricePesewas = ghsToPesewas(values.priceGhs);
@@ -249,6 +420,8 @@ export function validateListingForm(
       category: values.category,
       condition: values.condition,
       ...(pickupNote ? { pickupNote } : {}),
+      ...(size ? { size } : {}),
+      ...(color ? { color } : {}),
     },
   };
 }
@@ -332,7 +505,7 @@ export function filterListings(listings: Listing[], options: ListingFilterOption
         const categoryLabel = CATEGORY_LABEL_MAP[item.category] ?? item.category;
         const conditionLabel = CONDITION_LABEL_MAP[item.condition] ?? item.condition;
         const haystack =
-          `${item.title} ${item.description} ${item.sellerName} ${categoryLabel} ${conditionLabel}`.toLowerCase();
+          `${item.title} ${item.description} ${item.sellerName} ${categoryLabel} ${conditionLabel} ${item.size ?? ''} ${item.color ?? ''}`.toLowerCase();
         if (!tokens.every((token) => haystack.includes(token))) {
           return false;
         }

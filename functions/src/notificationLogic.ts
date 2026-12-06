@@ -9,7 +9,16 @@ export interface OrderSnapshotData {
   amountPesewas: number;
   sellerAmountPesewas?: number;
   status: string;
+  cancellationReason?: string;
 }
+
+const CANCELLATION_REASON_LABELS: Record<string, string> = {
+  change_of_taste: 'Change of taste / no longer needed',
+  not_satisfied_details: 'Not satisfied with item details or photos',
+  agreed_different_terms: 'Agreed on a different price or terms',
+  found_other_option: 'Found another option on campus',
+  other: 'Other',
+};
 
 export interface NotificationDraft {
   id: string;
@@ -87,6 +96,9 @@ export function buildOrderNotificationPayloads(
   const safeTitle = sanitizeText(order.listingTitle || 'Campus item', 80);
   const priceText = formatPesewasAsGhs(order.amountPesewas);
   const sellerNetText = formatPesewasAsGhs(order.sellerAmountPesewas ?? order.amountPesewas);
+  const reasonLabel = order.cancellationReason
+    ? CANCELLATION_REASON_LABELS[order.cancellationReason]
+    : undefined;
 
   const buyerId = order.buyerId;
   const sellerId = order.sellerId;
@@ -128,11 +140,15 @@ export function buildOrderNotificationPayloads(
     case 'cancelled':
       buyerCopy = {
         title: `Order cancelled: ${safeTitle}`,
-        body: `Your order for ${safeTitle} (${priceText}) was cancelled.`,
+        body: reasonLabel
+          ? `Your order for ${safeTitle} (${priceText}) was cancelled (${reasonLabel}).`
+          : `Your order for ${safeTitle} (${priceText}) was cancelled.`,
       };
       sellerCopy = {
         title: `Order cancelled: ${safeTitle}`,
-        body: `The order for ${safeTitle} (${priceText}) was cancelled.`,
+        body: reasonLabel
+          ? `The order for ${safeTitle} (${priceText}) was cancelled (${reasonLabel}).`
+          : `The order for ${safeTitle} (${priceText}) was cancelled.`,
       };
       break;
   }

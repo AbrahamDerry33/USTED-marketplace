@@ -1006,5 +1006,256 @@ describeWithEmulator('Campus Market Firestore Security Rules (Step 3: Listings &
       })
     );
   });
+
+  it('Clothing Size & Color: allows optional size/color on clothing listings and rejects them on non-clothing or oversized inputs', async () => {
+    const sellerDb = testEnv.authenticatedContext('cloth-seller', {
+      email: 'kwame@st.ug.edu.gh',
+      email_verified: true,
+    }).firestore();
+
+    // Non-clothing listing cannot include size or color
+    await assertFails(
+      setDoc(doc(sellerDb, 'listings', 'lst-book-size'), {
+        ...validListingPayload('lst-book-size', 'cloth-seller'),
+        size: 'M',
+      })
+    );
+
+    // Oversized size or color rejected even on clothing
+    await assertFails(
+      setDoc(doc(sellerDb, 'listings', 'lst-cloth-oversize'), {
+        ...validListingPayload('lst-cloth-oversize', 'cloth-seller'),
+        category: 'clothing',
+        size: 'x'.repeat(31),
+      })
+    );
+    await assertFails(
+      setDoc(doc(sellerDb, 'listings', 'lst-cloth-overcolor'), {
+        ...validListingPayload('lst-cloth-overcolor', 'cloth-seller'),
+        category: 'clothing',
+        color: 'c'.repeat(41),
+      })
+    );
+
+    // Valid clothing listing with size and color succeeds and owner can update them
+    await assertSucceeds(
+      setDoc(doc(sellerDb, 'listings', 'lst-polo'), {
+        ...validListingPayload('lst-polo', 'cloth-seller'),
+        category: 'clothing',
+        title: 'Polo Shirt',
+        size: 'L',
+        color: 'Navy Blue',
+      })
+    );
+
+    await assertSucceeds(
+      updateDoc(doc(sellerDb, 'listings', 'lst-polo'), {
+        size: 'XL',
+        color: 'Forest Green',
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  it('Order Cancellation & Atomic Listing Restoration: allows buyer cancellation across all stages with standardized reason, restores reserved/sold listings atomically, and grants admin order oversight', async () => {
+    const buyerDb = testEnv.authenticatedContext('buyer-cancel', {
+      email: 'kwame@st.ug.edu.gh',
+      email_verified: true,
+    }).firestore();
+    const sellerDb = testEnv.authenticatedContext('seller-cancel', {
+      email: 'ama@st.ug.edu.gh',
+      email_verified: true,
+    }).firestore();
+    const outsiderDb = testEnv.authenticatedContext('outsider-cancel', {
+      email: 'intruder@st.ug.edu.gh',
+      email_verified: true,
+    }).firestore();
+    const adminDb = testEnv.authenticatedContext('admin-boot', {
+      email: 'abrahamderry30@gmail.com',
+      email_verified: true,
+    }).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminFs = ctx.firestore();
+      await setDoc(doc(adminFs, 'listings', 'lst-active-meetup'), {
+        ...validListingPayload('lst-active-meetup', 'seller-cancel'),
+        status: 'active',
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+      await setDoc(doc(adminFs, 'listings', 'lst-reserved-momo'), {
+        ...validListingPayload('lst-reserved-momo', 'seller-cancel'),
+        status: 'reserved',
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+      await setDoc(doc(adminFs, 'listings', 'lst-sold-completed'), {
+        ...validListingPayload('lst-sold-completed', 'seller-cancel'),
+        status: 'sold',
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+
+      await setDoc(doc(adminFs, 'orders', 'ord-meetup-pending'), {
+        id: 'ord-meetup-pending',
+        listingId: 'lst-active-meetup',
+        listingTitle: 'Engineering Mathematics Textbook',
+        buyerId: 'buyer-cancel',
+        sellerId: 'seller-cancel',
+        currency: 'GHS',
+        amountPesewas: 15000,
+        commissionBps: 500,
+        commissionPesewas: 750,
+        sellerAmountPesewas: 14250,
+        paystackReference: 'CM-LOC-M1',
+        paymentMethod: 'pay_on_meetup',
+        paymentStatus: 'pay_on_meetup',
+        receiptStatus: 'none',
+        handoverPinSet: true,
+        status: 'pending_payment',
+        released: false,
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+
+      await setDoc(doc(adminFs, 'orders', 'ord-momo-paid'), {
+        id: 'ord-momo-paid',
+        listingId: 'lst-reserved-momo',
+        listingTitle: 'Engineering Mathematics Textbook',
+        buyerId: 'buyer-cancel',
+        sellerId: 'seller-cancel',
+        currency: 'GHS',
+        amountPesewas: 15000,
+        commissionBps: 500,
+        commissionPesewas: 750,
+        sellerAmountPesewas: 14250,
+        paystackReference: 'CM-LOC-M2',
+        paymentMethod: 'momo_prepayment',
+        paymentStatus: 'verified',
+        receiptStatus: 'verified',
+        handoverPinSet: true,
+        status: 'paid',
+        released: false,
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+
+      await setDoc(doc(adminFs, 'orders', 'ord-post-handover'), {
+        id: 'ord-post-handover',
+        listingId: 'lst-sold-completed',
+        listingTitle: 'Engineering Mathematics Textbook',
+        buyerId: 'buyer-cancel',
+        sellerId: 'seller-cancel',
+        currency: 'GHS',
+        amountPesewas: 15000,
+        commissionBps: 500,
+        commissionPesewas: 750,
+        sellerAmountPesewas: 14250,
+        paystackReference: 'CM-LOC-M3',
+        paymentMethod: 'pay_on_meetup',
+        paymentStatus: 'verified',
+        receiptStatus: 'none',
+        handoverPinSet: true,
+        handoverPin: '4912',
+        status: 'completed',
+        released: true,
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+    });
+
+    // Reject cancelling without a standardized cancellationReason
+    await assertFails(
+      updateDoc(doc(buyerDb, 'orders', 'ord-meetup-pending'), {
+        status: 'cancelled',
+        released: false,
+        cancelledBy: 'buyer-cancel',
+        cancelledAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Reject buyer trying to restore a reserved listing WITHOUT cancelling the linked order
+    await assertFails(
+      updateDoc(doc(buyerDb, 'listings', 'lst-reserved-momo'), {
+        status: 'active',
+        lastCancelledOrderId: 'ord-momo-paid',
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Outsider cannot hijack a listing via lastCancelledOrderId even if guessing IDs
+    await assertFails(
+      updateDoc(doc(outsiderDb, 'listings', 'lst-reserved-momo'), {
+        status: 'active',
+        lastCancelledOrderId: 'ord-momo-paid',
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Buyer cancels Pay-on-Meetup pending order with standardized reason & note
+    await assertSucceeds(
+      updateDoc(doc(buyerDb, 'orders', 'ord-meetup-pending'), {
+        status: 'cancelled',
+        released: false,
+        cancellationReason: 'change_of_taste',
+        cancellationNote: 'Found a roommate copy to borrow instead.',
+        cancelledBy: 'buyer-cancel',
+        cancelledAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Reject buyer cancelling a paid (reserved) order WITHOUT restoring the listing atomically
+    await assertFails(
+      updateDoc(doc(buyerDb, 'orders', 'ord-momo-paid'), {
+        status: 'cancelled',
+        released: false,
+        cancellationReason: 'found_other_option',
+        cancelledBy: 'buyer-cancel',
+        cancelledAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Buyer cancels paid MoMo order AND atomically restores reserved listing -> active
+    const cancelPaidBatch = writeBatch(buyerDb);
+    cancelPaidBatch.update(doc(buyerDb, 'orders', 'ord-momo-paid'), {
+      status: 'cancelled',
+      released: false,
+      cancellationReason: 'found_other_option',
+      cancelledBy: 'buyer-cancel',
+      cancelledAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    cancelPaidBatch.update(doc(buyerDb, 'listings', 'lst-reserved-momo'), {
+      status: 'active',
+      lastCancelledOrderId: 'ord-momo-paid',
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(cancelPaidBatch.commit());
+
+    // Buyer cancels post-handover (completed) order, resets released: false, and restores sold listing -> active
+    const cancelCompletedBatch = writeBatch(buyerDb);
+    cancelCompletedBatch.update(doc(buyerDb, 'orders', 'ord-post-handover'), {
+      status: 'cancelled',
+      released: false,
+      cancellationReason: 'not_satisfied_details',
+      cancellationNote: 'Item had a defect noticed right after meetup.',
+      cancelledBy: 'buyer-cancel',
+      cancelledAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    cancelCompletedBatch.update(doc(buyerDb, 'listings', 'lst-sold-completed'), {
+      status: 'active',
+      lastCancelledOrderId: 'ord-post-handover',
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(cancelCompletedBatch.commit());
+
+    // Seller & Admin can read cancelled orders and inspect standardized cancellation metadata
+    await assertSucceeds(getDoc(doc(sellerDb, 'orders', 'ord-post-handover')));
+    await assertSucceeds(getDocs(collection(adminDb, 'orders')));
+  });
 });
 

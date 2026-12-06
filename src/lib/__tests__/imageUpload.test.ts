@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  formatBackendUnreachableError,
   formatBackendUploadError,
   isStorageUnavailableForSession,
   resetStorageAvailabilityCache,
   uploadImageBatch,
   uploadImageWithFallback,
+  uploadViaBackendMediaApi,
 } from '../imageUpload';
 import {
   isValidPublicMediaId,
@@ -186,10 +188,165 @@ describe('imageUpload fallback & batch progress', () => {
   it('formats actionable diagnostics when backend media endpoint returns HTTP 404 or server errors', () => {
     expect(formatBackendUploadError(404)).toContain('VITE_API_BASE_URL');
     expect(formatBackendUploadError(404)).toContain('Firebase Storage');
+    expect(formatBackendUploadError(404)).toContain('unreachable');
+    expect(formatBackendUploadError(503, undefined, 'https://api.example.com/api/media/upload')).toContain(
+      'unreachable'
+    );
+    expect(formatBackendUnreachableError('https://api.example.com/api/media/upload', 'network')).toContain(
+      'https://api.example.com/api/media/upload'
+    );
     expect(formatBackendUploadError(401)).toContain('Sign in');
     expect(formatBackendUploadError(413)).toContain('too large');
     expect(formatBackendUploadError(400, 'Image must be JPEG, PNG, or WebP.')).toBe(
       'Image must be JPEG, PNG, or WebP.'
     );
+  });
+});
+
+describe('VITE_API_BASE_URL /api/media/upload listing photo upload flow', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('POSTs JPEG, PNG, and WebP files (<= 5 MB) to VITE_API_BASE_URL/api/media/upload and returns permanent https:// URL', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          publicId: '0123456789abcdef0123456789abcdef',
+          url: '/api/media/0123456789abcdef0123456789abcdef',
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('XMLHttpRequest', undefined);
+
+    const webpFile = new File([new Uint8Array([0x52, 0x49, 0x46, 0x46])], 'shirt.webp', {
+      type: 'image/webp',
+    });
+    const url = await uploadViaBackendMediaApi(webpFile, 'listing', undefined, {
+      apiBaseUrl: 'https://campus-api.example.run.app/',
+      idToken: 'fake-id-token',
+    });
+
+    expect(url).toBe('https://campus-api.example.run.app/api/media/0123456789abcdef0123456789abcdef');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+    expect(calledUrl).toBe('https://campus-api.example.run.app/api/media/upload');
+    expect((calledInit as RequestInit).method).toBe('POST');
+    expect((calledInit as RequestInit).headers).toMatchObject({
+      Authorization: 'Bearer fake-id-token',
+      'Content-Type': 'application/json',
+    });
+  });
+
+  it('rejects unsupported MIME types or files over 5 MB before calling /api/media/upload', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const gifFile = new File([new Uint8Array([0x47, 0x49, 0x46])], 'anim.gif', {
+      type: 'image/gif',
+    });
+    await expect(
+      uploadViaBackendMediaApi(gifFile, 'listing', undefined, {
+        apiBaseUrl: 'https://campus-api.example.run.app',
+        idToken: 'fake-token',
+      })
+    ).rejects.toThrow(/JPEG, PNG, or WebP/i);
+
+    const oversized = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'big.jpg', {
+      type: 'image/jpeg',
+    });
+    await expect(
+      uploadViaBackendMediaApi(oversized, 'listing', undefined, {
+        apiBaseUrl: 'https://campus-api.example.run.app',
+        idToken: 'fake-token',
+      })
+    ).rejects.toThrow(/5 MB/i);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('blocks saving blob:, empty, or non-https URLs returned by the upload endpoint', async () => {
+    vi.stubGlobal('XMLHttpRequest', undefined);
+    const jpgFile = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'item.jpg', {
+      type: 'image/jpeg',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ url: 'blob:https://usted-marketplace.netlify.app/temp-1' }), {
+          status: 201,
+        })
+      )
+    );
+    await expect(
+      uploadViaBackendMediaApi(jpgFile, 'listing', undefined, {
+        apiBaseUrl: 'https://campus-api.example.run.app',
+        idToken: 'fake-token',
+      })
+    ).rejects.toThrow(/blob:/i);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ url: '' }), { status: 201 }))
+    );
+    await expect(
+      uploadViaBackendMediaApi(jpgFile, 'listing', undefined, {
+        apiBaseUrl: 'https://campus-api.example.run.app',
+        idToken: 'fake-token',
+      })
+    ).rejects.toThrow(/empty image URL/i);
+  });
+
+  it('shows a clear unreachable error when /api/media/upload cannot be reached', async () => {
+    vi.stubGlobal('XMLHttpRequest', undefined);
+    const pngFile = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'item.png', {
+      type: 'image/png',
+    });
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(
+      uploadViaBackendMediaApi(pngFile, 'listing', undefined, {
+        apiBaseUrl: 'https://campus-api.example.run.app',
+        idToken: 'fake-token',
+      })
+    ).rejects.toThrow(/unreachable/i);
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Not Found', { status: 404 })));
+    await expect(
+      uploadViaBackendMediaApi(pngFile, 'listing', undefined, {
+        apiBaseUrl: 'https://campus-api.example.run.app',
+        idToken: 'fake-token',
+      })
+    ).rejects.toThrow(/unreachable/i);
+  });
+
+  it('prefers backend /api/media/upload directly for listing uploads when preferBackend is enabled', async () => {
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'calc.jpg', {
+      type: 'image/jpeg',
+    });
+    const uploadStorage = vi.fn().mockRejectedValue(new Error('Should not probe Firebase Storage'));
+    const uploadBackend = vi
+      .fn()
+      .mockResolvedValue('https://campus-api.example.run.app/api/media/0123456789abcdef0123456789abcdef');
+
+    const url = await uploadImageWithFallback({
+      file,
+      storagePath: 'listings/u1/l1/calc.jpg',
+      purpose: 'listing',
+      deps: {
+        compressFile: async (f) => f,
+        preferBackend: true,
+        uploadStorage,
+        uploadBackend,
+      },
+    });
+
+    expect(url).toBe('https://campus-api.example.run.app/api/media/0123456789abcdef0123456789abcdef');
+    expect(uploadStorage).not.toHaveBeenCalled();
+    expect(uploadBackend).toHaveBeenCalledTimes(1);
   });
 });

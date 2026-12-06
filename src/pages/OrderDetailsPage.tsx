@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { CampusHandoverPanel } from '../components/CampusHandoverPanel';
+import { CancelOrderModal } from '../components/CancelOrderModal';
 import { OrderReceiptPanel } from '../components/OrderReceiptPanel';
 import { useAuth } from '../context/AuthContext';
 import { ORDER_STATUS_META } from '../lib/dashboardSummary';
@@ -20,13 +21,18 @@ import {
 } from '../lib/localPayments';
 import { formatGhs } from '../lib/money';
 import {
-  cancelLocalOrder,
+  canUserCancelOrder,
+  formatCancellationActorRole,
+  getCancellationReasonLabel,
+} from '../lib/orderCancellation';
+import {
+  cancelOrderWithReason,
   markLocalOrderShipped,
   subscribeOrderById,
   updateOrderStatus,
   verifyOrderPayment,
 } from '../services/ordersService';
-import type { Order, OrderStatus } from '../types/marketplace';
+import type { Order, OrderCancellationReason, OrderStatus } from '../types/marketplace';
 
 const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   pending_payment: 'Pending Payment',
@@ -57,6 +63,8 @@ export function OrderDetailsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyAction, setBusyAction] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelModalError, setCancelModalError] = useState('');
 
   useEffect(() => {
     if (!orderId) {
@@ -101,7 +109,7 @@ export function OrderDetailsPage() {
     }
   };
 
-  const handleStatusUpdate = async (nextStatus: 'shipped' | 'completed' | 'cancelled') => {
+  const handleStatusUpdate = async (nextStatus: 'shipped' | 'completed') => {
     if (!order) return;
     setBusyAction(true);
     setError('');
@@ -111,26 +119,49 @@ export function OrderDetailsPage() {
       order.paymentMethod === 'pay_on_meetup' || order.paymentMethod === 'momo_prepayment';
 
     try {
-      if (isLocalOrder && nextStatus === 'cancelled') {
-        await cancelLocalOrder(order.id);
-        setNotice('Order cancelled.');
-      } else if (isLocalOrder && nextStatus === 'shipped') {
+      if (isLocalOrder && nextStatus === 'shipped') {
         await markLocalOrderShipped(order.id);
         setNotice('Order marked ready / en route for campus meetup.');
       } else {
         await updateOrderStatus(order.id, nextStatus);
         if (nextStatus === 'shipped') {
           setNotice('Order marked shipped. Buyer has been notified.');
-        } else if (nextStatus === 'completed') {
+        } else {
           setNotice(
             'Receipt confirmed. Seller earnings recorded as released — you can now rate and review this transaction.'
           );
-        } else {
-          setNotice('Order cancelled.');
         }
       }
     } catch (err) {
       setError(getFriendlyActionError(err, 'Could not update order status.'));
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleConfirmCancelOrder = async (payload: {
+    order: Order;
+    reason: OrderCancellationReason;
+    note?: string;
+  }) => {
+    if (!user) return;
+    setBusyAction(true);
+    setCancelModalError('');
+    setError('');
+    setNotice('');
+
+    try {
+      await cancelOrderWithReason({
+        orderId: payload.order.id,
+        listingId: payload.order.listingId,
+        actorUid: user.uid,
+        reason: payload.reason,
+        note: payload.note,
+      });
+      setCancelModalOpen(false);
+      setNotice('Order cancelled. Any reserved or sold hold on the listing has been restored to active.');
+    } catch (err) {
+      setCancelModalError(getFriendlyActionError(err, 'Could not cancel order right now.'));
     } finally {
       setBusyAction(false);
     }
@@ -174,9 +205,7 @@ export function OrderDetailsPage() {
   const paymentMeta = ORDER_PAYMENT_STATUS_META[paymentStatus];
   const orderStatusMeta = ORDER_STATUS_META[order.status];
 
-  const showCancelButton =
-    (order.status === 'pending_payment' || order.status === 'payment_submitted') &&
-    (isLocalOrder ? isSeller : isBuyer || isSeller);
+  const showCancelButton = canUserCancelOrder(order, user?.uid);
 
   const showReceiptPanel =
     Boolean(user) && !(order.paymentMethod === 'paystack' && order.receiptStatus === 'none');
@@ -306,7 +335,10 @@ export function OrderDetailsPage() {
             <button
               type="button"
               disabled={busyAction}
-              onClick={() => void handleStatusUpdate('cancelled')}
+              onClick={() => {
+                setCancelModalError('');
+                setCancelModalOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-red-800 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg disabled:opacity-50 transition-colors"
             >
               <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
@@ -351,6 +383,39 @@ export function OrderDetailsPage() {
         </div>
       </section>
 
+      {/* Cancellation Metadata Details */}
+      {order.status === 'cancelled' && (
+        <section
+          aria-labelledby="order-cancellation-details-heading"
+          className="bg-red-50/80 border border-red-200 rounded-xl p-5 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="order-cancellation-details-heading"
+              className="text-sm font-semibold text-red-950 flex items-center gap-1.5"
+            >
+              <XCircle className="w-4 h-4 text-red-800 shrink-0" aria-hidden="true" />
+              <span>Order Cancelled</span>
+            </h2>
+            <span className="text-xs text-red-900/80 tabular-nums">
+              Cancelled by {formatCancellationActorRole(order)}
+              {order.cancelledAt
+                ? ` · ${order.cancelledAt.toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' })}`
+                : ''}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-zinc-900">
+            <span className="font-semibold">Reason:</span>{' '}
+            {getCancellationReasonLabel(order.cancellationReason)}
+          </p>
+          {order.cancellationNote && (
+            <p className="text-xs sm:text-sm text-zinc-800 bg-white/80 border border-red-200/80 rounded-lg px-3 py-2">
+              <span className="font-semibold">Note:</span> &ldquo;{order.cancellationNote}&rdquo;
+            </p>
+          )}
+        </section>
+      )}
+
       {/* Buyer-Only 4-Digit Handover PIN & Seller Campus Handover Verification */}
       {user && (
         <CampusHandoverPanel
@@ -370,6 +435,18 @@ export function OrderDetailsPage() {
           onError={setError}
         />
       )}
+
+      <CancelOrderModal
+        order={cancelModalOpen ? order : null}
+        actorRole={isSeller ? 'seller' : 'buyer'}
+        submitting={busyAction}
+        error={cancelModalError}
+        onClose={() => {
+          setCancelModalOpen(false);
+          setCancelModalError('');
+        }}
+        onConfirm={handleConfirmCancelOrder}
+      />
     </main>
   );
 }

@@ -10,6 +10,7 @@ import {
   Truck,
   XCircle,
 } from 'lucide-react';
+import { CancelOrderModal } from '../components/CancelOrderModal';
 import { SellerDashboard } from '../components/SellerDashboard';
 import { useAuth } from '../context/AuthContext';
 import { ORDER_STATUS_META } from '../lib/dashboardSummary';
@@ -19,14 +20,19 @@ import {
 } from '../lib/localPayments';
 import { formatGhs } from '../lib/money';
 import {
-  cancelLocalOrder,
+  canUserCancelOrder,
+  formatCancellationActorRole,
+  getCancellationReasonLabel,
+} from '../lib/orderCancellation';
+import {
+  cancelOrderWithReason,
   markLocalOrderShipped,
   subscribeBuyerOrders,
   subscribeSellerOrders,
   updateOrderStatus,
   verifyOrderPayment,
 } from '../services/ordersService';
-import type { Order, OrderStatus } from '../types/marketplace';
+import type { Order, OrderCancellationReason, OrderStatus } from '../types/marketplace';
 
 const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   pending_payment: 'Pending Payment',
@@ -61,6 +67,8 @@ export function OrdersPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [cancelTargetOrder, setCancelTargetOrder] = useState<Order | null>(null);
+  const [cancelModalError, setCancelModalError] = useState('');
 
   useEffect(() => {
     if (!user) return;
@@ -164,7 +172,7 @@ export function OrdersPage() {
 
   const handleStatusUpdate = async (
     order: Order,
-    nextStatus: 'shipped' | 'completed' | 'cancelled'
+    nextStatus: 'shipped' | 'completed'
   ) => {
     setBusyOrderId(order.id);
     setError('');
@@ -174,24 +182,47 @@ export function OrdersPage() {
       order.paymentMethod === 'pay_on_meetup' || order.paymentMethod === 'momo_prepayment';
 
     try {
-      if (isLocalOrder && nextStatus === 'cancelled') {
-        await cancelLocalOrder(order.id);
-        setNotice('Order cancelled.');
-      } else if (isLocalOrder && nextStatus === 'shipped') {
+      if (isLocalOrder && nextStatus === 'shipped') {
         await markLocalOrderShipped(order.id);
         setNotice('Order marked ready for campus meetup.');
       } else {
         await updateOrderStatus(order.id, nextStatus);
         if (nextStatus === 'shipped') {
           setNotice('Order marked shipped. Buyer has been notified.');
-        } else if (nextStatus === 'completed') {
-          setNotice('Receipt confirmed. Seller earnings recorded as released.');
         } else {
-          setNotice('Order cancelled.');
+          setNotice('Receipt confirmed. Seller earnings recorded as released.');
         }
       }
     } catch (err) {
       setError(getFriendlyActionError(err, 'Could not update order status.'));
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleConfirmCancelOrder = async (payload: {
+    order: Order;
+    reason: OrderCancellationReason;
+    note?: string;
+  }) => {
+    if (!user) return;
+    setBusyOrderId(payload.order.id);
+    setCancelModalError('');
+    setError('');
+    setNotice('');
+
+    try {
+      await cancelOrderWithReason({
+        orderId: payload.order.id,
+        listingId: payload.order.listingId,
+        actorUid: user.uid,
+        reason: payload.reason,
+        note: payload.note,
+      });
+      setCancelTargetOrder(null);
+      setNotice('Order cancelled. Any reserved or sold hold on the listing has been restored to active.');
+    } catch (err) {
+      setCancelModalError(getFriendlyActionError(err, 'Could not cancel order right now.'));
     } finally {
       setBusyOrderId(null);
     }
@@ -308,9 +339,7 @@ export function OrdersPage() {
               isOpenOrder &&
               (paymentStatus === 'pay_on_meetup' || paymentStatus === 'verified');
 
-            const showCancelButton =
-              (order.status === 'pending_payment' || order.status === 'payment_submitted') &&
-              (isLocalOrder ? tab === 'sales' : true);
+            const showCancelButton = canUserCancelOrder(order, user?.uid);
 
             return (
               <article
@@ -374,6 +403,18 @@ export function OrdersPage() {
                       </>
                     )}
                   </div>
+
+                  {order.status === 'cancelled' && (
+                    <div className="mt-2 bg-red-50/70 border border-red-200 rounded-lg px-3 py-2 text-xs space-y-0.5">
+                      <p className="font-semibold text-red-950">
+                        Cancelled by {formatCancellationActorRole(order)} · Reason:{' '}
+                        {getCancellationReasonLabel(order.cancellationReason)}
+                      </p>
+                      {order.cancellationNote && (
+                        <p className="text-zinc-800">Note: &ldquo;{order.cancellationNote}&rdquo;</p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -421,11 +462,14 @@ export function OrdersPage() {
                     <button
                       type="button"
                       disabled={busyOrderId === order.id}
-                      onClick={() => void handleStatusUpdate(order, 'cancelled')}
+                      onClick={() => {
+                        setCancelModalError('');
+                        setCancelTargetOrder(order);
+                      }}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-red-800 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap"
                     >
                       <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      Cancel
+                      Cancel Order
                     </button>
                   )}
 
@@ -469,6 +513,18 @@ export function OrdersPage() {
           })}
         </div>
       )}
+
+      <CancelOrderModal
+        order={cancelTargetOrder}
+        actorRole={tab === 'sales' ? 'seller' : 'buyer'}
+        submitting={Boolean(cancelTargetOrder && busyOrderId === cancelTargetOrder.id)}
+        error={cancelModalError}
+        onClose={() => {
+          setCancelTargetOrder(null);
+          setCancelModalError('');
+        }}
+        onConfirm={handleConfirmCancelOrder}
+      />
     </main>
   );
 }

@@ -31,10 +31,14 @@ import { useAuth } from '../context/AuthContext';
 import { useFavorites } from '../hooks/useFavorites';
 import {
   formatGhanaPhoneDisplay,
+  getCheckoutPaymentMethodAvailability,
+  hasSellerMoMoConfigured,
   LOCAL_PAYMENT_METHOD_OPTIONS,
   MOMO_NETWORK_LABEL_MAP,
+  resolveAvailableCheckoutPaymentMethod,
 } from '../lib/localPayments';
 import { formatGhs } from '../lib/money';
+import { validateListingImageUrls } from '../lib/listingValidation';
 import { isPrivatePreviewHost } from '../lib/mediaValidation';
 import { resolveBuyerReviewEligibility, summarizeSellerReviews } from '../lib/reviews';
 import { getListingById, updateListingStatus } from '../services/listingsService';
@@ -80,6 +84,7 @@ export function ListingDetailPage() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
     useState<LocalPaymentMethod>('pay_on_meetup');
   const [sellerProfile, setSellerProfile] = useState<UserPublicProfile | null>(null);
+  const [sellerProfileLoading, setSellerProfileLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [checkoutSession, setCheckoutSession] = useState<CreateOrderResult | null>(null);
 
@@ -89,6 +94,7 @@ export function ListingDetailPage() {
   const [buyerOrders, setBuyerOrders] = useState<Order[]>([]);
   const [buyerOrdersLoading, setBuyerOrdersLoading] = useState(true);
   const [openReviewComposerSignal, setOpenReviewComposerSignal] = useState(false);
+  const [chatFocusSignal, setChatFocusSignal] = useState(0);
 
   useEffect(() => {
     if (!id) return;
@@ -126,12 +132,27 @@ export function ListingDetailPage() {
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    targetEl.scrollIntoView({
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      block: 'start',
-    });
+    if (typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    }
+
+    if (targetId === 'listing-chat') {
+      const inputEl = document.getElementById(`chat-message-input-${listing.id}`);
+      if (inputEl instanceof HTMLElement) {
+        try {
+          inputEl.focus({ preventScroll: true });
+        } catch {
+          inputEl.focus();
+        }
+      }
+      setChatFocusSignal((prev) => prev + 1);
+    }
   }, [loading, listing, location.hash]);
 
   const isOwner = Boolean(user && listing && user.uid === listing.sellerId);
@@ -190,20 +211,41 @@ export function ListingDetailPage() {
   useEffect(() => {
     if (!listing || !user || !isVerified || isOwner) {
       setSellerProfile(null);
+      setSellerProfileLoading(false);
       return;
     }
     let cancelled = false;
+    setSellerProfileLoading(true);
     getUserPublicProfile(listing.sellerId)
       .then((prof) => {
         if (!cancelled) setSellerProfile(prof);
       })
       .catch(() => {
         if (!cancelled) setSellerProfile(null);
+      })
+      .finally(() => {
+        if (!cancelled) setSellerProfileLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, [listing?.sellerId, user, isVerified, isOwner]);
+
+  const sellerHasMoMo = hasSellerMoMoConfigured(sellerProfile);
+  const effectivePaymentMethod = resolveAvailableCheckoutPaymentMethod({
+    selectedPaymentMethod,
+    sellerProfile,
+  });
+  const paymentMethodAvailability = useMemo(
+    () => getCheckoutPaymentMethodAvailability(sellerProfile, sellerProfileLoading),
+    [sellerProfile, sellerProfileLoading]
+  );
+
+  useEffect(() => {
+    if (!sellerHasMoMo && selectedPaymentMethod === 'momo_prepayment') {
+      setSelectedPaymentMethod('pay_on_meetup');
+    }
+  }, [sellerHasMoMo, selectedPaymentMethod]);
 
   const ratingSummary = useMemo(
     () => summarizeSellerReviews(sellerReviews),
@@ -250,9 +292,10 @@ export function ListingDetailPage() {
   const jumpToReviewComposer = () => {
     setOpenReviewComposerSignal(true);
     const targetEl = document.getElementById('listing-reviews');
-    if (targetEl) {
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
       const prefersReducedMotion =
         typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       targetEl.scrollIntoView({
         behavior: prefersReducedMotion ? 'auto' : 'smooth',
@@ -260,6 +303,34 @@ export function ListingDetailPage() {
       });
     }
   };
+
+  const jumpToListingChat = useCallback(() => {
+    const targetEl = document.getElementById('listing-chat');
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    }
+
+    if (listing) {
+      const inputEl = document.getElementById(`chat-message-input-${listing.id}`);
+      if (inputEl instanceof HTMLElement) {
+        try {
+          inputEl.focus({ preventScroll: true });
+        } catch {
+          inputEl.focus();
+        }
+      }
+    }
+
+    setChatFocusSignal((prev) => prev + 1);
+  }, [listing]);
 
   const handleStatusChange = async (nextStatus: ListingStatus) => {
     if (!listing) return;
@@ -279,8 +350,18 @@ export function ListingDetailPage() {
     }
   };
 
+  const orderPhotoError = useMemo(
+    () =>
+      listing ? validateListingImageUrls(listing.images, { context: 'order', minCount: 1 }) : null,
+    [listing]
+  );
+
   const handlePlaceLocalOrder = async () => {
     if (!listing) return;
+    if (orderPhotoError) {
+      setCheckoutError(orderPhotoError);
+      return;
+    }
     if (!user || !isVerified) {
       navigate('/auth');
       return;
@@ -291,7 +372,7 @@ export function ListingDetailPage() {
       const result = await createLocalOrder({
         listing,
         buyerId: user.uid,
-        paymentMethod: selectedPaymentMethod,
+        paymentMethod: effectivePaymentMethod,
       });
       navigate(`/orders/${result.orderId}`);
     } catch (err) {
@@ -307,6 +388,10 @@ export function ListingDetailPage() {
 
   const handleBuyNow = async () => {
     if (!listing) return;
+    if (orderPhotoError) {
+      setCheckoutError(orderPhotoError);
+      return;
+    }
     if (!user || !isVerified) {
       navigate('/auth');
       return;
@@ -315,7 +400,7 @@ export function ListingDetailPage() {
     setCheckoutError('');
     try {
       const callbackUrl = `${window.location.origin}/orders`;
-      const result = await createOrder(listing.id, callbackUrl);
+      const result = await createOrder(listing.id, callbackUrl, listing.images);
       setCheckoutSession(result);
       window.location.assign(result.authorizationUrl);
     } catch (err) {
@@ -366,7 +451,7 @@ export function ListingDetailPage() {
   const activeImageUrl = listing.images[activeImageIdx] || listing.images[0];
 
   return (
-    <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
+    <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-28 sm:pt-10 sm:pb-24 space-y-6">
       <Link
         to="/"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-600 hover:text-zinc-900 transition-colors"
@@ -402,6 +487,15 @@ export function ListingDetailPage() {
                     This photo was uploaded via a private preview URL. Set VITE_API_BASE_URL to your public backend URL or re-upload the photo.
                   </span>
                 )}
+                {isOwner && listing.status !== 'removed' && (
+                  <Link
+                    to={`/listings/${listing.id}/edit`}
+                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Replace Photo in Edit Listing
+                  </Link>
+                )}
               </div>
             )}
           </div>
@@ -436,7 +530,7 @@ export function ListingDetailPage() {
         </section>
 
         {/* Right: Contiguous Purchase / Owner Module */}
-        <section className="lg:col-span-5 lg:row-span-5 order-2 bg-white border border-stone-200 rounded-xl p-6 space-y-5 lg:sticky lg:top-20">
+        <section className="lg:col-span-5 lg:row-span-5 order-2 bg-white border border-stone-200 rounded-xl p-6 pb-8 sm:pb-7 space-y-5 lg:sticky lg:top-20">
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-xs text-zinc-500">
               <span>{CATEGORY_LABEL_MAP[listing.category]}</span>
@@ -494,16 +588,21 @@ export function ListingDetailPage() {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href="#listing-chat"
-                  className="inline-flex items-center gap-1 font-medium text-emerald-900 hover:underline whitespace-nowrap"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                  {isOwner ? 'Buyer chats' : 'Chat'}
-                </a>
-                <span className="text-zinc-300" aria-hidden="true">
-                  ·
-                </span>
+                {isOwner && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={jumpToListingChat}
+                      className="inline-flex items-center gap-1 font-medium text-emerald-900 hover:underline whitespace-nowrap"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                      Buyer chats
+                    </button>
+                    <span className="text-zinc-300" aria-hidden="true">
+                      ·
+                    </span>
+                  </>
+                )}
                 <a
                   href="#listing-reviews"
                   className="font-medium text-zinc-600 hover:text-zinc-900 hover:underline whitespace-nowrap"
@@ -528,6 +627,22 @@ export function ListingDetailPage() {
             <p className="text-sm text-zinc-700 whitespace-pre-line leading-relaxed">
               {listing.description}
             </p>
+            {listing.category === 'clothing' && (listing.size || listing.color) && (
+              <dl className="pt-2 grid grid-cols-2 gap-2.5 text-xs">
+                {listing.size && (
+                  <div className="bg-[#FAF9F6] border border-stone-200 rounded-lg px-3 py-2">
+                    <dt className="text-zinc-500 font-medium">Size</dt>
+                    <dd className="text-zinc-900 font-semibold mt-0.5">{listing.size}</dd>
+                  </div>
+                )}
+                {listing.color && (
+                  <div className="bg-[#FAF9F6] border border-stone-200 rounded-lg px-3 py-2">
+                    <dt className="text-zinc-500 font-medium">Color</dt>
+                    <dd className="text-zinc-900 font-semibold mt-0.5">{listing.color}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
           </div>
 
           {isOwner ? (
@@ -572,6 +687,24 @@ export function ListingDetailPage() {
                       </Link>
                     )}
                   </div>
+                  {!hasSellerMoMoConfigured(profile) && (
+                    <div className="bg-amber-50/90 border border-amber-300 rounded-lg p-3 space-y-1.5 text-xs">
+                      <p className="font-semibold text-amber-950">
+                        Add your MoMo details to enable Mobile Money Pre-Payment
+                      </p>
+                      <p className="text-amber-900 leading-relaxed">
+                        You do not have a MoMo number configured yet, so buyers on this listing
+                        default to Pay on Campus Meetup only.
+                      </p>
+                      <Link
+                        to="/dashboard?tab=seller#seller-momo-settings"
+                        className="inline-flex items-center gap-1.5 font-semibold text-emerald-950 hover:underline underline-offset-2"
+                      >
+                        <Smartphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        Add MoMo Number in Seller Profile
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -650,14 +783,19 @@ export function ListingDetailPage() {
                       className="space-y-2"
                     >
                       {LOCAL_PAYMENT_METHOD_OPTIONS.map((option) => {
-                        const isSelected = selectedPaymentMethod === option.value;
+                        const availability = paymentMethodAvailability[option.value];
+                        const isDisabled = availability.disabled;
+                        const isSelected = effectivePaymentMethod === option.value;
                         return (
                           <label
                             key={option.value}
-                            className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${
-                              isSelected
-                                ? 'bg-emerald-50/70 border-emerald-900 ring-1 ring-emerald-900/20'
-                                : 'bg-[#FAF9F6] border-stone-200 hover:border-stone-300'
+                            aria-disabled={isDisabled}
+                            className={`flex items-start gap-2.5 p-3 rounded-xl border transition-colors ${
+                              isDisabled
+                                ? 'bg-stone-100/90 border-stone-200 text-zinc-500 cursor-not-allowed opacity-85'
+                                : isSelected
+                                  ? 'bg-emerald-50/70 border-emerald-900 ring-1 ring-emerald-900/20 cursor-pointer'
+                                  : 'bg-[#FAF9F6] border-stone-200 hover:border-stone-300 cursor-pointer'
                             }`}
                           >
                             <input
@@ -665,20 +803,39 @@ export function ListingDetailPage() {
                               name="local-payment-method"
                               value={option.value}
                               checked={isSelected}
-                              onChange={() => setSelectedPaymentMethod(option.value)}
-                              className="mt-1 accent-emerald-900 shrink-0"
+                              disabled={isDisabled}
+                              onChange={() => {
+                                if (!isDisabled) {
+                                  setSelectedPaymentMethod(option.value);
+                                }
+                              }}
+                              className="mt-1 accent-emerald-900 shrink-0 disabled:cursor-not-allowed"
                             />
                             <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                <span className="text-xs font-semibold text-zinc-950">
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    isDisabled ? 'text-zinc-600' : 'text-zinc-950'
+                                  }`}
+                                >
                                   {option.title}
                                 </span>
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-stone-300 text-zinc-800 whitespace-nowrap">
-                                  {option.badgeText}
+                                <span
+                                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
+                                    isDisabled
+                                      ? 'bg-stone-200/80 border-stone-300 text-zinc-700'
+                                      : 'bg-white border-stone-300 text-zinc-800'
+                                  }`}
+                                >
+                                  {availability.badgeText}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-zinc-700 leading-relaxed">
-                                {option.subtitle}
+                              <p
+                                className={`text-[11px] leading-relaxed ${
+                                  isDisabled ? 'text-zinc-600' : 'text-zinc-700'
+                                }`}
+                              >
+                                {availability.unavailableReason ?? option.subtitle}
                               </p>
                             </div>
                           </label>
@@ -686,50 +843,59 @@ export function ListingDetailPage() {
                       })}
                     </div>
 
-                    {selectedPaymentMethod === 'momo_prepayment' && (
+                    {!sellerProfileLoading && !sellerHasMoMo && (
+                      <p className="text-[11px] text-amber-950 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 leading-relaxed">
+                        Pay on Campus Meetup is selected automatically because this seller has not
+                        added a Mobile Money number yet.
+                      </p>
+                    )}
+
+                    {effectivePaymentMethod === 'momo_prepayment' && sellerHasMoMo && (
                       <div className="bg-[#FAF9F6] border border-stone-200 rounded-lg p-3 space-y-1.5 text-xs">
                         <div className="flex items-center gap-1.5 font-semibold text-emerald-950">
                           <Smartphone className="w-3.5 h-3.5 text-emerald-900 shrink-0" aria-hidden="true" />
                           <span>Seller Mobile Money Details</span>
                         </div>
-                        {sellerProfile?.momoNumber ? (
-                          <div className="space-y-0.5 text-zinc-800">
-                            <p>
-                              <span className="text-zinc-600">Network:</span>{' '}
-                              <strong className="font-semibold">
-                                {sellerProfile.momoNetwork
-                                  ? MOMO_NETWORK_LABEL_MAP[sellerProfile.momoNetwork]
-                                  : 'Mobile Money'}
-                              </strong>
-                            </p>
-                            <p>
-                              <span className="text-zinc-600">Number:</span>{' '}
-                              <strong className="font-mono font-semibold tabular-nums">
-                                {formatGhanaPhoneDisplay(sellerProfile.momoNumber)}
-                              </strong>
-                            </p>
-                            {sellerProfile.momoAccountName && (
-                              <p>
-                                <span className="text-zinc-600">Name:</span>{' '}
-                                <strong className="font-semibold">
-                                  {sellerProfile.momoAccountName}
-                                </strong>
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="text-zinc-700">
-                            Seller has not added a MoMo number on their profile yet. You can ask
-                            for it in listing chat before sending funds.
+                        <div className="space-y-0.5 text-zinc-800">
+                          <p>
+                            <span className="text-zinc-600">Network:</span>{' '}
+                            <strong className="font-semibold">
+                              {sellerProfile?.momoNetwork
+                                ? MOMO_NETWORK_LABEL_MAP[sellerProfile.momoNetwork]
+                                : 'Mobile Money'}
+                            </strong>
                           </p>
-                        )}
+                          <p>
+                            <span className="text-zinc-600">Number:</span>{' '}
+                            <strong className="font-mono font-semibold tabular-nums">
+                              {formatGhanaPhoneDisplay(sellerProfile?.momoNumber)}
+                            </strong>
+                          </p>
+                          {sellerProfile?.momoAccountName && (
+                            <p>
+                              <span className="text-zinc-600">Name:</span>{' '}
+                              <strong className="font-semibold">
+                                {sellerProfile.momoAccountName}
+                              </strong>
+                            </p>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
 
+                  {orderPhotoError && (
+                    <p
+                      className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"
+                      role="alert"
+                    >
+                      {orderPhotoError}
+                    </p>
+                  )}
+
                   <button
                     type="button"
-                    disabled={creatingLocalOrder || creatingOrder}
+                    disabled={creatingLocalOrder || creatingOrder || Boolean(orderPhotoError)}
                     onClick={() => void handlePlaceLocalOrder()}
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
                   >
@@ -774,20 +940,21 @@ export function ListingDetailPage() {
                     />
                     {isFavorite(listing.id) ? 'Saved in Saved Items' : 'Save Item'}
                   </button>
-                  <a
-                    href="#listing-chat"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/15 rounded-lg transition-colors"
+                  <button
+                    type="button"
+                    onClick={jumpToListingChat}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] scroll-mb-24 text-sm font-medium text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/15 rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
                   >
-                    <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                    <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
                     Ask Seller / Negotiate Price
-                  </a>
+                  </button>
 
                   <div className="pt-1 border-t border-stone-200/80 space-y-2">
                     <button
                       type="button"
-                      disabled={creatingOrder || creatingLocalOrder}
+                      disabled={creatingOrder || creatingLocalOrder || Boolean(orderPhotoError)}
                       onClick={() => void handleBuyNow()}
-                      className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 min-h-[40px] text-xs font-medium text-zinc-800 bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded-lg disabled:opacity-50 transition-colors"
+                      className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 min-h-[44px] scroll-mb-24 text-xs font-medium text-zinc-800 bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded-lg disabled:opacity-50 transition-colors"
                     >
                       <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       {creatingOrder ? 'Starting Paystack checkout...' : 'Or Pay Online via Paystack (Card / MoMo)'}
@@ -797,10 +964,10 @@ export function ListingDetailPage() {
                       unlock completion and verified buyer reviews after inspection.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 pb-2 sm:pb-1">
                     <Link
                       to="/campus-map"
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-900 hover:underline"
+                      className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-emerald-900 hover:underline"
                     >
                       <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
                       Safe campus meetup spots
@@ -810,7 +977,7 @@ export function ListingDetailPage() {
                         <Link
                           to="/saved"
                           aria-label="View all Saved Items"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-emerald-950 hover:underline"
+                          className="inline-flex items-center gap-1 min-h-[36px] text-xs font-medium text-emerald-950 hover:underline"
                         >
                           <Bookmark className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                           Saved Items
@@ -819,7 +986,7 @@ export function ListingDetailPage() {
                       <Link
                         to={`/listings/${listing.id}/flyer`}
                         aria-label={`Open printable QR code flyer for ${listing.title}`}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-700 hover:text-emerald-900 hover:underline"
+                        className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-zinc-700 hover:text-emerald-900 hover:underline"
                       >
                         <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
                         QR Flyer
@@ -846,28 +1013,38 @@ export function ListingDetailPage() {
                     </button>
                   )}
                   {listing.status !== 'removed' && (
-                    <button
-                      type="button"
-                      disabled={isFavoritePending(listing.id)}
-                      onClick={() => void toggleFavorite(listing)}
-                      aria-pressed={isFavorite(listing.id)}
-                      aria-label={
-                        isFavorite(listing.id)
-                          ? `Remove ${listing.title} from Saved Items`
-                          : `Save ${listing.title} to Saved Items`
-                      }
-                      className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium rounded-lg border transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
-                        isFavorite(listing.id)
-                          ? 'bg-emerald-50 text-emerald-950 border-emerald-900/30 hover:bg-emerald-100'
-                          : 'bg-white text-zinc-900 border-stone-300 hover:bg-stone-50'
-                      }`}
-                    >
-                      <Bookmark
-                        className={`w-4 h-4 ${isFavorite(listing.id) ? 'fill-current' : ''}`}
-                        aria-hidden="true"
-                      />
-                      {isFavorite(listing.id) ? 'Saved in Saved Items' : 'Save Item'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={isFavoritePending(listing.id)}
+                        onClick={() => void toggleFavorite(listing)}
+                        aria-pressed={isFavorite(listing.id)}
+                        aria-label={
+                          isFavorite(listing.id)
+                            ? `Remove ${listing.title} from Saved Items`
+                            : `Save ${listing.title} to Saved Items`
+                        }
+                        className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] scroll-mb-24 text-sm font-medium rounded-lg border transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
+                          isFavorite(listing.id)
+                            ? 'bg-emerald-50 text-emerald-950 border-emerald-900/30 hover:bg-emerald-100'
+                            : 'bg-white text-zinc-900 border-stone-300 hover:bg-stone-50'
+                        }`}
+                      >
+                        <Bookmark
+                          className={`w-4 h-4 ${isFavorite(listing.id) ? 'fill-current' : ''}`}
+                          aria-hidden="true"
+                        />
+                        {isFavorite(listing.id) ? 'Saved in Saved Items' : 'Save Item'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={jumpToListingChat}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] scroll-mb-24 text-sm font-medium text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/15 rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
+                      >
+                        <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        Ask Seller / Negotiate Price
+                      </button>
+                    </>
                   )}
                 </div>
               )}
@@ -912,7 +1089,11 @@ export function ListingDetailPage() {
 
         {/* Left Row 2: Real-Time Buyer-Seller Chat & Price Negotiation */}
         <div className="lg:col-span-7 order-3">
-          <ListingChatCard listing={listing} isOwner={isOwner} />
+          <ListingChatCard
+            listing={listing}
+            isOwner={isOwner}
+            focusInputSignal={chatFocusSignal}
+          />
         </div>
 
         {/* Left Row 3: Verified Buyer Ratings & Reviews */}

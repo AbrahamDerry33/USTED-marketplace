@@ -111,6 +111,43 @@ export function isPaystackPaymentVerified(
   );
 }
 
+export type OrderCancellationReason =
+  | 'change_of_taste'
+  | 'not_satisfied_details'
+  | 'agreed_different_terms'
+  | 'found_other_option'
+  | 'other';
+
+export function isValidCancellationReason(value: unknown): value is OrderCancellationReason {
+  return (
+    value === 'change_of_taste' ||
+    value === 'not_satisfied_details' ||
+    value === 'agreed_different_terms' ||
+    value === 'found_other_option' ||
+    value === 'other'
+  );
+}
+
+export function validateOrderCancellationInput(input: {
+  reason?: unknown;
+  note?: unknown;
+}): { valid: boolean; error?: string; data?: { reason: OrderCancellationReason; note?: string } } {
+  if (!isValidCancellationReason(input.reason)) {
+    return {
+      valid: false,
+      error: 'A standardized cancellation reason category is required.',
+    };
+  }
+  const cleanNote = sanitizeReceiptText(input.note, 300);
+  return {
+    valid: true,
+    data: {
+      reason: input.reason,
+      ...(cleanNote ? { note: cleanNote } : {}),
+    },
+  };
+}
+
 export function canTransitionOrderStatus(params: {
   currentStatus: OrderStatus;
   nextStatus: OrderStatus;
@@ -123,7 +160,10 @@ export function canTransitionOrderStatus(params: {
   if (actorUid === sellerId) {
     if (currentStatus === 'paid' && nextStatus === 'shipped') return true;
     if (
-      (currentStatus === 'pending_payment' || currentStatus === 'payment_submitted') &&
+      (currentStatus === 'pending_payment' ||
+        currentStatus === 'payment_submitted' ||
+        currentStatus === 'paid' ||
+        currentStatus === 'shipped') &&
       nextStatus === 'cancelled'
     ) {
       return true;
@@ -134,7 +174,11 @@ export function canTransitionOrderStatus(params: {
   if (actorUid === buyerId) {
     if (currentStatus === 'shipped' && nextStatus === 'completed') return true;
     if (
-      (currentStatus === 'pending_payment' || currentStatus === 'payment_submitted') &&
+      (currentStatus === 'pending_payment' ||
+        currentStatus === 'payment_submitted' ||
+        currentStatus === 'paid' ||
+        currentStatus === 'shipped' ||
+        currentStatus === 'completed') &&
       nextStatus === 'cancelled'
     ) {
       return true;

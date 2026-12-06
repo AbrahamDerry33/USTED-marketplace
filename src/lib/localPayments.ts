@@ -1,11 +1,12 @@
 import QRCode from 'qrcode';
-import { stripHtmlTags } from './listingValidation';
+import { isPermanentHttpsImageUrl, stripHtmlTags } from './listingValidation';
 import type {
   LocalPaymentMethod,
   MoMoNetwork,
   Order,
   OrderPaymentStatus,
   PaymentMethod,
+  UserPublicProfile,
 } from '../types/marketplace';
 
 export const DEFAULT_PLATFORM_COMMISSION_BPS = 500; // 5%
@@ -50,6 +51,57 @@ export const LOCAL_PAYMENT_METHOD_OPTIONS: {
     badgeText: 'Reserve Item',
   },
 ];
+
+export function hasSellerMoMoConfigured(
+  sellerProfile?: Pick<UserPublicProfile, 'momoNumber'> | null
+): boolean {
+  return Boolean(sellerProfile?.momoNumber && sellerProfile.momoNumber.trim().length > 0);
+}
+
+export function resolveAvailableCheckoutPaymentMethod(params: {
+  selectedPaymentMethod: LocalPaymentMethod;
+  sellerProfile?: Pick<UserPublicProfile, 'momoNumber'> | null;
+}): LocalPaymentMethod {
+  if (
+    params.selectedPaymentMethod === 'momo_prepayment' &&
+    !hasSellerMoMoConfigured(params.sellerProfile)
+  ) {
+    return 'pay_on_meetup';
+  }
+  return params.selectedPaymentMethod;
+}
+
+export function getCheckoutPaymentMethodAvailability(
+  sellerProfile?: Pick<UserPublicProfile, 'momoNumber'> | null,
+  loading = false
+): Record<
+  LocalPaymentMethod,
+  {
+    available: boolean;
+    disabled: boolean;
+    badgeText: string;
+    unavailableReason?: string;
+  }
+> {
+  const sellerHasMoMo = !loading && hasSellerMoMoConfigured(sellerProfile);
+  return {
+    pay_on_meetup: {
+      available: true,
+      disabled: false,
+      badgeText: 'Inspect First',
+    },
+    momo_prepayment: {
+      available: sellerHasMoMo,
+      disabled: !sellerHasMoMo,
+      badgeText: loading ? 'Checking...' : sellerHasMoMo ? 'Reserve Item' : 'Unavailable',
+      unavailableReason: loading
+        ? 'Checking whether this seller has Mobile Money configured...'
+        : !sellerHasMoMo
+          ? 'Unavailable until the seller adds a MoMo number to their profile. Use Pay on Campus Meetup instead.'
+          : undefined,
+    },
+  };
+}
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   pay_on_meetup: 'Pay on Campus Meetup (Cash or MoMo in person)',
@@ -366,10 +418,20 @@ export function validateMoMoProofInput(input: {
   }
 
   let receiptUrl: string | undefined;
-  if (typeof input.receiptUrl === 'string' && input.receiptUrl.trim()) {
+  if (input.receiptUrl !== undefined) {
+    if (typeof input.receiptUrl !== 'string') {
+      return {
+        valid: false,
+        error: 'Receipt screenshot URL must be a valid permanent https:// link.',
+      };
+    }
     const trimmed = input.receiptUrl.trim();
-    if (trimmed.length > 1000 || !trimmed.startsWith('https://')) {
-      return { valid: false, error: 'Receipt screenshot URL must be a valid HTTPS link.' };
+    if (!trimmed || /^blob:/i.test(trimmed) || !isPermanentHttpsImageUrl(trimmed)) {
+      return {
+        valid: false,
+        error:
+          'Receipt screenshot URL cannot be empty or a blob: URL and must be a permanent https:// link.',
+      };
     }
     receiptUrl = trimmed;
   }

@@ -10,10 +10,17 @@ export interface PriceTrendPoint {
   count: number;
 }
 
+export const MIN_CATEGORY_PRICE_TREND_LISTINGS = 3;
+
+export function hasSufficientPriceTrendData(listingCount: number): boolean {
+  return listingCount >= MIN_CATEGORY_PRICE_TREND_LISTINGS;
+}
+
 export interface CategoryPriceTrendSummary {
   points: PriceTrendPoint[];
   overallAvgPesewas: number | null;
   listingCount: number;
+  hasSufficientData: boolean;
   deltaPercent: number | null;
   currentVsAvgPercent: number | null;
 }
@@ -118,6 +125,7 @@ export function buildCategoryPriceTrend(
     points,
     overallAvgPesewas,
     listingCount: totalCount,
+    hasSufficientData: hasSufficientPriceTrendData(totalCount),
     deltaPercent,
     currentVsAvgPercent,
   };
