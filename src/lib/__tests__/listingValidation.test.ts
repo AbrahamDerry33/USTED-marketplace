@@ -4,6 +4,7 @@ import {
   countListingsByCategory,
   countListingsByCondition,
   filterListings,
+  formatDisplayTitle,
   formatListingTitle,
   isAcademicStudentEmail,
   isAllowedSchoolEmail,
@@ -512,5 +513,18 @@ describe('listingValidation helpers', () => {
         maxPriceGhs: '',
       }).map((l) => l.id)
     ).toEqual(['polo-1']);
+  });
+
+  it('normalizes lowercase and legacy seed titles via formatDisplayTitle', () => {
+    expect(formatDisplayTitle('polo shirt')).toBe('Polo Shirt');
+    expect(formatDisplayTitle('  scientific calculator for engineering  ')).toBe(
+      'Scientific Calculator for Engineering'
+    );
+    expect(formatDisplayTitle('organic chemistry textbook 4th ed')).toBe(
+      'Organic Chemistry Textbook 4th Ed'
+    );
+    expect(formatDisplayTitle('TI-84 Plus CE Calculator')).toBe('TI-84 Plus CE Calculator');
+    expect(formatDisplayTitle('   ', 'Campus Item')).toBe('Campus Item');
+    expect(formatDisplayTitle(undefined)).toBe('');
   });
 });

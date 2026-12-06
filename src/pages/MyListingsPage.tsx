@@ -7,6 +7,7 @@ import {
   LISTING_STATUS_LABELS,
 } from '../config/marketplace';
 import { useAuth } from '../context/AuthContext';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { formatGhs } from '../lib/money';
 import { subscribeMyListings, updateListingStatus } from '../services/listingsService';
 import { subscribeSellerOrders } from '../services/ordersService';
@@ -168,7 +169,9 @@ export function MyListingsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((item) => (
+          {filtered.map((item) => {
+            const displayTitle = formatDisplayTitle(item.title);
+            return (
             <article
               key={item.id}
               className="bg-white border border-stone-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -181,7 +184,7 @@ export function MyListingsPage() {
                   {item.images[0] ? (
                     <img
                       src={item.images[0]}
-                      alt={item.title}
+                      alt={displayTitle}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
@@ -202,7 +205,7 @@ export function MyListingsPage() {
                     to={`/listings/${item.id}`}
                     className="block text-base font-semibold text-zinc-900 hover:text-emerald-900 truncate"
                   >
-                    {item.title}
+                    {displayTitle}
                   </Link>
                   <p className="font-mono text-sm font-semibold text-emerald-900 tabular-nums">
                     {formatGhs(item.pricePesewas)}
@@ -234,7 +237,7 @@ export function MyListingsPage() {
                   )}
                   <Link
                     to={`/listings/${item.id}/flyer`}
-                    aria-label={`Print QR code flyer for ${item.title}`}
+                    aria-label={`Print QR code flyer for ${displayTitle}`}
                     className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
                   >
                     <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
@@ -278,7 +281,8 @@ export function MyListingsPage() {
                 </div>
               )}
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
       </section>

@@ -13,6 +13,7 @@ import {
   type FlyerLayoutMode,
   type GeneratedListingQrAssets,
 } from '../lib/listingFlyer';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { getListingById } from '../services/listingsService';
 import type { Listing } from '../types/marketplace';
 
@@ -153,6 +154,8 @@ export function ListingFlyerPage() {
     window.print();
   };
 
+  const displayTitle = listing ? formatDisplayTitle(listing.title) : '';
+
   const activeLayoutMeta =
     FLYER_LAYOUT_OPTIONS.find((opt) => opt.value === layout) ?? FLYER_LAYOUT_OPTIONS[0];
 
@@ -200,7 +203,7 @@ export function ListingFlyerPage() {
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <Link
             to={`/listings/${listing.id}`}
-            aria-label={`Back to listing ${listing.title}`}
+            aria-label={`Back to listing ${displayTitle}`}
             className={`inline-flex items-center gap-1.5 font-medium text-zinc-700 hover:text-zinc-950 rounded ${FOCUS_RING_CLASS}`}
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -236,7 +239,7 @@ export function ListingFlyerPage() {
             type="button"
             disabled={!qrAssets}
             onClick={handlePrint}
-            aria-label={`Print physical flyer for ${listing.title}`}
+            aria-label={`Print physical flyer for ${displayTitle}`}
             className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 ${FOCUS_RING_CLASS}`}
           >
             <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -375,7 +378,7 @@ export function ListingFlyerPage() {
               <button
                 type="button"
                 onClick={() => void handleCopyLink()}
-                aria-label={`Copy direct listing link for ${listing.title}`}
+                aria-label={`Copy direct listing link for ${displayTitle}`}
                 className={`inline-flex items-center justify-center gap-1 min-h-[38px] px-3 py-1.5 text-xs font-medium text-zinc-900 bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded-lg transition-colors whitespace-nowrap shrink-0 ${FOCUS_RING_CLASS}`}
               >
                 {copiedLink ? (
@@ -399,7 +402,7 @@ export function ListingFlyerPage() {
               type="button"
               disabled={!qrAssets}
               onClick={handlePrint}
-              aria-label={`Print flyer for ${listing.title}`}
+              aria-label={`Print flyer for ${displayTitle}`}
               className={`w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 disabled:opacity-50 rounded-lg transition-colors ${FOCUS_RING_CLASS}`}
             >
               <Printer className="w-4 h-4" aria-hidden="true" />
@@ -411,7 +414,7 @@ export function ListingFlyerPage() {
                 type="button"
                 disabled={!qrAssets}
                 onClick={handleDownloadPng}
-                aria-label={`Download QR code PNG image for ${listing.title}`}
+                aria-label={`Download QR code PNG image for ${displayTitle}`}
                 className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 text-xs font-medium text-zinc-950 bg-stone-100 hover:bg-stone-200 border border-stone-300 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
               >
                 <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -421,7 +424,7 @@ export function ListingFlyerPage() {
                 type="button"
                 disabled={!qrAssets}
                 onClick={handleDownloadSvg}
-                aria-label={`Download vector QR code SVG for ${listing.title}`}
+                aria-label={`Download vector QR code SVG for ${displayTitle}`}
                 className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 text-xs font-medium text-zinc-950 bg-stone-100 hover:bg-stone-200 border border-stone-300 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
               >
                 <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

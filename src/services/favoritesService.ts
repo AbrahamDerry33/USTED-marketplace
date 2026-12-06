@@ -12,7 +12,11 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { isValidFirestoreId, isValidListingCategory } from '../lib/listingValidation';
+import {
+  formatDisplayTitle,
+  isValidFirestoreId,
+  isValidListingCategory,
+} from '../lib/listingValidation';
 import {
   buildSavedFavoriteWriteFields,
   type SavedItemSnapshotInput,
@@ -28,7 +32,7 @@ function mapFavoriteDoc(snapshot: QueryDocumentSnapshot<DocumentData>): Favorite
   };
 
   if (typeof data.savedTitle === 'string' && data.savedTitle.trim().length > 0) {
-    item.savedTitle = data.savedTitle;
+    item.savedTitle = formatDisplayTitle(data.savedTitle, data.savedTitle.trim());
   }
 
   if (typeof data.savedPricePesewas === 'number' && Number.isInteger(data.savedPricePesewas)) {

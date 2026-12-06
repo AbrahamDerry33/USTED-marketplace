@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, BadgeCheck, ImageOff, ShieldAlert, Star } from 'lucide-react';
 import { CONDITION_LABEL_MAP } from '../config/marketplace';
 import { useAuth } from '../context/AuthContext';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { formatGhs } from '../lib/money';
 import { summarizeSellerReviews, type SellerRatingSummary } from '../lib/reviews';
 import { getActiveListingsBySeller } from '../services/listingsService';
@@ -285,6 +286,7 @@ export function SellerProfileCard({
             {previewListings.map((item) => {
               const thumb = item.images[0];
               const thumbFailed = Boolean(failedThumbIds[item.id]);
+              const displayTitle = formatDisplayTitle(item.title);
 
               return (
                 <Link
@@ -296,7 +298,7 @@ export function SellerProfileCard({
                     {thumb && !thumbFailed ? (
                       <img
                         src={thumb}
-                        alt={item.title}
+                        alt={displayTitle}
                         referrerPolicy="no-referrer"
                         onError={() =>
                           setFailedThumbIds((prev) => ({ ...prev, [item.id]: true }))
@@ -312,7 +314,7 @@ export function SellerProfileCard({
 
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <p className="text-xs font-medium text-zinc-900 group-hover:text-emerald-900 line-clamp-1 transition-colors">
-                      {item.title}
+                      {displayTitle}
                     </p>
                     <p className="text-[11px] text-zinc-500 truncate">
                       {CONDITION_LABEL_MAP[item.condition]}

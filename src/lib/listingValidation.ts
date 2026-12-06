@@ -139,6 +139,9 @@ const TITLE_MINOR_WORDS = new Set([
 ]);
 
 function capitalizeTitleSegment(segment: string, forceLowercaseTitleMode: boolean): string {
+  if (/^[^a-zA-Z0-9]*\d+(?:st|nd|rd|th)[^a-zA-Z0-9]*$/i.test(segment)) {
+    return segment.toLowerCase();
+  }
   if (!forceLowercaseTitleMode && /[A-Z]/.test(segment.slice(1))) {
     return segment;
   }
@@ -200,6 +203,14 @@ export function formatListingTitle(raw: string): string {
       return capitalizeTitleSegment(word, isAllCapsShout);
     })
     .join(' ');
+}
+
+export function formatDisplayTitle(raw?: string | null, fallback = ''): string {
+  const value = typeof raw === 'string' ? raw : '';
+  const formatted = formatListingTitle(value);
+  if (formatted) return formatted;
+  const trimmed = value.trim();
+  return trimmed || fallback;
 }
 
 /**

@@ -1,21 +1,48 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SavedItemsProvider } from './context/SavedItemsContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/Navbar';
-import { AiHubPage } from './pages/AiHubPage';
 import { AuthPage } from './pages/AuthPage';
 import { BrowsePage } from './pages/BrowsePage';
-import { CampusMapPage } from './pages/CampusMapPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { ListingDetailPage } from './pages/ListingDetailPage';
-import { ListingFlyerPage } from './pages/ListingFlyerPage';
-import { ListingFormPage } from './pages/ListingFormPage';
-import { MyListingsPage } from './pages/MyListingsPage';
-import { OrderDetailsPage } from './pages/OrderDetailsPage';
-import { OrdersPage } from './pages/OrdersPage';
-import { SavedItemsPage } from './pages/SavedItemsPage';
+
+const AiHubPage = lazy(() => import('./pages/AiHubPage').then((m) => ({ default: m.AiHubPage })));
+const CampusMapPage = lazy(() =>
+  import('./pages/CampusMapPage').then((m) => ({ default: m.CampusMapPage }))
+);
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const ListingDetailPage = lazy(() =>
+  import('./pages/ListingDetailPage').then((m) => ({ default: m.ListingDetailPage }))
+);
+const ListingFlyerPage = lazy(() =>
+  import('./pages/ListingFlyerPage').then((m) => ({ default: m.ListingFlyerPage }))
+);
+const ListingFormPage = lazy(() =>
+  import('./pages/ListingFormPage').then((m) => ({ default: m.ListingFormPage }))
+);
+const MyListingsPage = lazy(() =>
+  import('./pages/MyListingsPage').then((m) => ({ default: m.MyListingsPage }))
+);
+const OrderDetailsPage = lazy(() =>
+  import('./pages/OrderDetailsPage').then((m) => ({ default: m.OrderDetailsPage }))
+);
+const OrdersPage = lazy(() =>
+  import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage }))
+);
+const SavedItemsPage = lazy(() =>
+  import('./pages/SavedItemsPage').then((m) => ({ default: m.SavedItemsPage }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="max-w-5xl mx-auto px-4 py-12" aria-label="Loading page">
+      <div className="h-32 bg-white border border-stone-200 rounded-xl animate-pulse" />
+    </div>
+  );
+}
 
 function VerifiedRoute({ children }: { children: React.ReactNode }) {
   const { user, isVerified, loading } = useAuth();
@@ -50,7 +77,7 @@ export default function App() {
       <AuthProvider>
         <SavedItemsProvider>
           <ErrorBoundary>
-          <div className="min-h-screen flex flex-col bg-[#FAF9F6] print:bg-white text-zinc-900">
+          <div className="min-h-screen flex flex-col bg-[#FAFAFA] print:bg-white text-zinc-950">
             {mapsQuotaExceeded && (
               <div className="print:hidden bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
                 <span>
@@ -69,108 +96,110 @@ export default function App() {
             )}
             <Navbar />
             <div className="flex-1">
-              <Routes>
-                <Route path="/" element={<BrowsePage />} />
-                <Route path="/auth" element={<AuthPage />} />
-                <Route
-                  path="/sell"
-                  element={
-                    <VerifiedRoute>
-                      <ListingFormPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/listings/:id"
-                  element={
-                    <VerifiedRoute>
-                      <ListingDetailPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/listings/:id/edit"
-                  element={
-                    <VerifiedRoute>
-                      <ListingFormPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/listings/:id/flyer"
-                  element={
-                    <VerifiedRoute>
-                      <ListingFlyerPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/dashboard"
-                  element={
-                    <VerifiedRoute>
-                      <DashboardPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/saved"
-                  element={
-                    <VerifiedRoute>
-                      <SavedItemsPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route path="/saved-items" element={<Navigate to="/saved" replace />} />
-                <Route
-                  path="/my-listings"
-                  element={
-                    <VerifiedRoute>
-                      <MyListingsPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/seller-dashboard"
-                  element={<Navigate to="/dashboard?tab=seller" replace />}
-                />
-                <Route
-                  path="/orders"
-                  element={
-                    <VerifiedRoute>
-                      <OrdersPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/orders/:orderId"
-                  element={
-                    <VerifiedRoute>
-                      <OrderDetailsPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/campus-map"
-                  element={
-                    <VerifiedRoute>
-                      <CampusMapPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route
-                  path="/ai"
-                  element={
-                    <VerifiedRoute>
-                      <AiHubPage />
-                    </VerifiedRoute>
-                  }
-                />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <Routes>
+                  <Route path="/" element={<BrowsePage />} />
+                  <Route path="/auth" element={<AuthPage />} />
+                  <Route
+                    path="/sell"
+                    element={
+                      <VerifiedRoute>
+                        <ListingFormPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/listings/:id"
+                    element={
+                      <VerifiedRoute>
+                        <ListingDetailPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/listings/:id/edit"
+                    element={
+                      <VerifiedRoute>
+                        <ListingFormPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/listings/:id/flyer"
+                    element={
+                      <VerifiedRoute>
+                        <ListingFlyerPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/dashboard"
+                    element={
+                      <VerifiedRoute>
+                        <DashboardPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/saved"
+                    element={
+                      <VerifiedRoute>
+                        <SavedItemsPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route path="/saved-items" element={<Navigate to="/saved" replace />} />
+                  <Route
+                    path="/my-listings"
+                    element={
+                      <VerifiedRoute>
+                        <MyListingsPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/seller-dashboard"
+                    element={<Navigate to="/dashboard?tab=seller" replace />}
+                  />
+                  <Route
+                    path="/orders"
+                    element={
+                      <VerifiedRoute>
+                        <OrdersPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/orders/:orderId"
+                    element={
+                      <VerifiedRoute>
+                        <OrderDetailsPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/campus-map"
+                    element={
+                      <VerifiedRoute>
+                        <CampusMapPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route
+                    path="/ai"
+                    element={
+                      <VerifiedRoute>
+                        <AiHubPage />
+                      </VerifiedRoute>
+                    }
+                  />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Suspense>
             </div>
-            <footer className="print:hidden border-t border-stone-200 bg-[#FAF9F6] py-6 px-4 sm:px-6">
-              <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
-                <span>Campus Market · Student-to-Student Marketplace</span>
+            <footer className="print:hidden border-t border-zinc-200 bg-white py-6 px-4 sm:px-6">
+              <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
+                <span>Campus Market · Verified Student-to-Student Marketplace</span>
                 <span>Currency: Ghana Cedis (GHS)</span>
               </div>
             </footer>

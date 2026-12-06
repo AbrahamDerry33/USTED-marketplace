@@ -309,6 +309,29 @@ describe('Campus Spotlight & Seller Boost Domain Logic', () => {
       expect(getPickupLocationNote(listings[1])).toBe('Campus Meetup · Electronics');
     });
 
+    it('deduplicates active and boosted listings by id so each item appears only once', () => {
+      const nowMs = Date.UTC(2026, 10, 27, 12, 0, 0);
+      const itemA = makeListing({
+        id: 'dup-1',
+        title: 'Polo Shirt',
+        boostTier: '3d_campus',
+        boostStatus: 'active',
+        boostExpiresAt: new Date(nowMs + 3600_000),
+      });
+      const itemB = makeListing({
+        id: 'unique-2',
+        title: 'Casio Calculator',
+      });
+
+      const selection = selectSpotlightListings([itemA, { ...itemA }, itemB, { ...itemB }], nowMs);
+      expect(selection.mode).toBe('boosted');
+      expect(selection.items.map((l) => l.id)).toEqual(['dup-1']);
+
+      const fallbackSelection = selectSpotlightListings([itemB, { ...itemB }], nowMs);
+      expect(fallbackSelection.mode).toBe('fallback');
+      expect(fallbackSelection.items.map((l) => l.id)).toEqual(['unique-2']);
+    });
+
     it('parses advertising tab variants safely', () => {
       expect(parseDashboardTab('advertising')).toBe('advertising');
       expect(parseDashboardTab('boost')).toBe('advertising');

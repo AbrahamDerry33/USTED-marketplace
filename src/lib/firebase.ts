@@ -3,9 +3,7 @@ import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import {
   connectFirestoreEmulator,
-  doc,
   enableNetwork,
-  getDocFromServer,
   getFirestore,
   initializeFirestore,
   type Firestore,
@@ -125,33 +123,14 @@ function isOfflineError(error: unknown): boolean {
 }
 
 export async function testConnection(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await enableNetwork(db);
   } catch (error) {
-    if (!isOfflineError(error)) {
-      return;
-    }
-
-    // Retry once after explicitly re-enabling network in case the initial handshake blipped
-    try {
-      await enableNetwork(db);
-      await getDocFromServer(doc(db, 'test', 'connection'));
-    } catch (retryError) {
-      if (isOfflineError(retryError)) {
-        console.error('Please check your Firebase configuration.');
-      }
+    if (isOfflineError(error)) {
+      console.error('Please check your Firebase configuration.');
     }
   }
-}
-
-if (typeof window !== 'undefined' && typeof navigator !== 'undefined' && navigator.onLine === false) {
-  window.addEventListener(
-    'online',
-    () => {
-      void testConnection();
-    },
-    { once: true }
-  );
-} else {
-  void testConnection();
 }

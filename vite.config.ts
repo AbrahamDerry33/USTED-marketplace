@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
-import { normalizeApiBaseUrl } from './src/lib/apiConfig';
+import { normalizeApiBaseUrl } from './src/lib/apiConfig.ts';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -36,8 +36,8 @@ export default defineConfig(({ mode }) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -47,7 +47,58 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
+      },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-firebase-core',
+                test: /node_modules\/(@?firebase\/(app|auth|util|component|logger)|idb)/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-firestore',
+                test: /node_modules\/@?firebase\/firestore/,
+                maxSize: 400000,
+                priority: 35,
+              },
+              {
+                name: 'vendor-firebase-extra',
+                test: /node_modules\/@?firebase\/(storage|functions|app-check|analytics)/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-charts',
+                test: /node_modules\/(recharts|d3-|victory-vendor)/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-maps',
+                test: /node_modules\/@vis\.gl\/react-google-maps/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-genai',
+                test: /node_modules\/@google\/genai/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-icons',
+                test: /node_modules\/lucide-react/,
+                priority: 20,
+              },
+              {
+                name: 'vendor-react',
+                test: /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)/,
+                priority: 20,
+              },
+            ],
+          },
+        },
       },
     },
     server: {

@@ -41,6 +41,7 @@ import {
   ORDER_PAYMENT_STATUS_META,
   resolveNormalizedPaymentStatus,
 } from '../lib/localPayments';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { formatGhs } from '../lib/money';
 import {
   formatCancellationActorRole,
@@ -238,14 +239,15 @@ export function SellerDashboard({
     setActionError('');
     setActionNotice('');
     try {
+      const displayTitle = formatDisplayTitle(order.listingTitle, 'Campus Item');
       if (order.paymentMethod === 'momo_prepayment') {
         await confirmMoMoPaymentReceived({ orderId: order.id, listingId: order.listingId });
         setActionNotice(
-          `MoMo receipt verified for "${order.listingTitle}" and listing reserved. Confirm handover with the buyer's 4-digit PIN on meetup.`
+          `MoMo receipt verified for "${displayTitle}" and listing reserved. Confirm handover with the buyer's 4-digit PIN on meetup.`
         );
       } else {
         await reviewPaymentReceipt({ orderId: order.id, decision: 'verify' });
-        setActionNotice(`Manual payment verified for "${order.listingTitle}" and listing reserved.`);
+        setActionNotice(`Manual payment verified for "${displayTitle}" and listing reserved.`);
       }
     } catch (err) {
       setActionError(formatSellerActionError(err, 'Unable to confirm payment receipt right now.'));
@@ -259,14 +261,15 @@ export function SellerDashboard({
     setActionError('');
     setActionNotice('');
     try {
+      const displayTitle = formatDisplayTitle(order.listingTitle, 'Campus Item');
       if (order.paymentMethod === 'momo_prepayment') {
         await rejectMoMoPaymentProof({ orderId: order.id });
         setActionNotice(
-          `Flagged invalid payment proof for "${order.listingTitle}". The buyer has been prompted to re-submit.`
+          `Flagged invalid payment proof for "${displayTitle}". The buyer has been prompted to re-submit.`
         );
       } else {
         await reviewPaymentReceipt({ orderId: order.id, decision: 'reject' });
-        setActionNotice(`Rejected payment proof for "${order.listingTitle}".`);
+        setActionNotice(`Rejected payment proof for "${displayTitle}".`);
       }
     } catch (err) {
       setActionError(formatSellerActionError(err, 'Unable to flag this payment proof right now.'));
@@ -432,11 +435,17 @@ export function SellerDashboard({
           )}
 
           <div
-            className="w-full h-[280px]"
+            className="w-full min-w-0 h-[280px]"
             role="img"
             aria-label={`Weekly Total Sales vs. Orders bar chart for the last ${weeks} weeks. Total sales ${formatGhs(performance.totalSalesPesewas)} across ${performance.totalOrders} orders.`}
           >
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={1}
+              minHeight={280}
+              initialDimension={{ width: 640, height: 280 }}
+            >
               <BarChart
                 data={performance.points}
                 margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
@@ -781,6 +790,8 @@ export function SellerDashboard({
                   ? 'Pay on Meetup · Confirm PIN'
                   : 'Paid · Ready for Handover';
 
+              const displayTitle = formatDisplayTitle(order.listingTitle, 'Campus Item');
+
               return (
                 <article
                   key={order.id}
@@ -819,10 +830,10 @@ export function SellerDashboard({
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                       <Link
                         to={`/orders/${order.id}`}
-                        aria-label={`Open order details for ${order.listingTitle}`}
+                        aria-label={`Open order details for ${displayTitle}`}
                         className={`text-sm sm:text-base font-semibold text-zinc-950 hover:text-emerald-900 truncate max-w-full rounded ${FOCUS_RING_CLASS}`}
                       >
-                        {order.listingTitle}
+                        {displayTitle}
                       </Link>
                       <span className="font-mono text-sm font-semibold text-emerald-950 tabular-nums whitespace-nowrap">
                         {formatGhs(order.sellerAmountPesewas)} net
@@ -848,7 +859,7 @@ export function SellerDashboard({
                         <button
                           type="button"
                           disabled={busyOrderId === order.id}
-                          aria-label={`Confirm MoMo receipt for ${order.listingTitle}`}
+                          aria-label={`Confirm MoMo receipt for ${displayTitle}`}
                           onClick={() => void handleVerifyMoMoProof(order)}
                           className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                         >
@@ -858,7 +869,7 @@ export function SellerDashboard({
                         <button
                           type="button"
                           disabled={busyOrderId === order.id}
-                          aria-label={`Flag invalid MoMo proof for ${order.listingTitle}`}
+                          aria-label={`Flag invalid MoMo proof for ${displayTitle}`}
                           onClick={() => void handleRejectMoMoProof(order)}
                           className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 py-2 text-xs font-medium text-red-800 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                         >
@@ -867,7 +878,7 @@ export function SellerDashboard({
                         </button>
                         <Link
                           to={`/orders/${order.id}`}
-                          aria-label={`Review payment details for ${order.listingTitle}`}
+                          aria-label={`Review payment details for ${displayTitle}`}
                           className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 py-2 text-xs font-medium text-zinc-900 bg-stone-100 hover:bg-stone-200 border border-stone-400 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                         >
                           <Receipt className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -877,7 +888,7 @@ export function SellerDashboard({
                     ) : isMeetupHandover ? (
                       <Link
                         to={`/orders/${order.id}#campus-handover`}
-                        aria-label={`Confirm campus handover PIN for ${order.listingTitle}`}
+                        aria-label={`Confirm campus handover PIN for ${displayTitle}`}
                         className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                       >
                         <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -888,7 +899,7 @@ export function SellerDashboard({
                         {isLocalOrder && (
                           <Link
                             to={`/orders/${order.id}#campus-handover`}
-                            aria-label={`Confirm campus handover PIN for ${order.listingTitle}`}
+                            aria-label={`Confirm campus handover PIN for ${displayTitle}`}
                             className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                           >
                             <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -898,7 +909,7 @@ export function SellerDashboard({
                         <button
                           type="button"
                           disabled={busyOrderId === order.id}
-                          aria-label={`Mark order for ${order.listingTitle} as shipped`}
+                          aria-label={`Mark order for ${displayTitle} as shipped`}
                           onClick={() => void handleMarkShipped(order)}
                           className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium rounded-lg disabled:opacity-50 transition-colors whitespace-nowrap ${FOCUS_RING_CLASS} ${
                             isLocalOrder
@@ -1046,6 +1057,8 @@ export function SellerDashboard({
                 (paymentStatus === 'pay_on_meetup' || paymentStatus === 'verified') &&
                 isLocalOrder;
 
+              const displayTitle = formatDisplayTitle(order.listingTitle, 'Campus Item');
+
               return (
                 <article
                   key={order.id}
@@ -1086,10 +1099,10 @@ export function SellerDashboard({
 
                     <Link
                       to={`/orders/${order.id}`}
-                      aria-label={`Open incoming order details for ${order.listingTitle}`}
+                      aria-label={`Open incoming order details for ${displayTitle}`}
                       className={`block text-sm sm:text-base font-semibold text-zinc-950 hover:text-emerald-900 truncate rounded ${FOCUS_RING_CLASS}`}
                     >
-                      {order.listingTitle}
+                      {displayTitle}
                     </Link>
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-700 tabular-nums">
@@ -1134,7 +1147,7 @@ export function SellerDashboard({
                         <button
                           type="button"
                           disabled={busyOrderId === order.id}
-                          aria-label={`Confirm MoMo receipt for ${order.listingTitle}`}
+                          aria-label={`Confirm MoMo receipt for ${displayTitle}`}
                           onClick={() => void handleVerifyMoMoProof(order)}
                           className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 py-2 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                         >
@@ -1144,7 +1157,7 @@ export function SellerDashboard({
                         <button
                           type="button"
                           disabled={busyOrderId === order.id}
-                          aria-label={`Flag invalid MoMo proof for ${order.listingTitle}`}
+                          aria-label={`Flag invalid MoMo proof for ${displayTitle}`}
                           onClick={() => void handleRejectMoMoProof(order)}
                           className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3 py-2 text-xs font-medium text-red-800 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                         >
@@ -1157,7 +1170,7 @@ export function SellerDashboard({
                     {canConfirmHandover && (
                       <Link
                         to={`/orders/${order.id}#campus-handover`}
-                        aria-label={`Confirm campus handover PIN for ${order.listingTitle}`}
+                        aria-label={`Confirm campus handover PIN for ${displayTitle}`}
                         className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                       >
                         <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1169,7 +1182,7 @@ export function SellerDashboard({
                       <button
                         type="button"
                         disabled={busyOrderId === order.id}
-                        aria-label={`Mark incoming order for ${order.listingTitle} as shipped`}
+                        aria-label={`Mark incoming order for ${displayTitle} as shipped`}
                         onClick={() => void handleMarkShipped(order)}
                         className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                       >
@@ -1180,7 +1193,7 @@ export function SellerDashboard({
 
                     <Link
                       to={`/orders/${order.id}`}
-                      aria-label={`View order details for ${order.listingTitle}`}
+                      aria-label={`View order details for ${displayTitle}`}
                       className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 text-xs font-medium text-zinc-900 bg-stone-100 hover:bg-stone-200 border border-stone-400 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
                     >
                       <Receipt className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1282,61 +1295,64 @@ export function SellerDashboard({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-stone-200 pt-4">
-            {recentListings.map((item) => (
-              <article
-                key={item.id}
-                className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#FAF9F6] border border-stone-200 min-w-0"
-              >
-                <Link
-                  to={`/listings/${item.id}`}
-                  aria-label={`View listing ${item.title}, priced at ${formatGhs(item.pricePesewas)}`}
-                  className={`flex items-center gap-3 min-w-0 flex-1 group rounded-lg ${FOCUS_RING_CLASS}`}
+            {recentListings.map((item) => {
+              const displayTitle = formatDisplayTitle(item.title);
+              return (
+                <article
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#FAF9F6] border border-stone-200 min-w-0"
                 >
-                  <div className="w-12 h-12 rounded-lg overflow-hidden bg-stone-100 border border-stone-200 shrink-0 flex items-center justify-center">
-                    {item.images[0] ? (
-                      <img
-                        src={item.images[0]}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <ImageOff className="w-4 h-4 text-zinc-600" aria-hidden="true" />
-                    )}
-                  </div>
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="text-[11px] text-zinc-600 truncate">
-                      {LISTING_STATUS_LABELS[item.status]} · {CATEGORY_LABEL_MAP[item.category]}
-                    </p>
-                    <p className="text-sm font-semibold text-zinc-950 group-hover:text-emerald-900 truncate">
-                      {item.title}
-                    </p>
-                    <p className="font-mono text-xs font-semibold text-emerald-950 tabular-nums">
-                      {formatGhs(item.pricePesewas)}
-                    </p>
-                  </div>
-                </Link>
+                  <Link
+                    to={`/listings/${item.id}`}
+                    aria-label={`View listing ${displayTitle}, priced at ${formatGhs(item.pricePesewas)}`}
+                    className={`flex items-center gap-3 min-w-0 flex-1 group rounded-lg ${FOCUS_RING_CLASS}`}
+                  >
+                    <div className="w-12 h-12 rounded-lg overflow-hidden bg-stone-100 border border-stone-200 shrink-0 flex items-center justify-center">
+                      {item.images[0] ? (
+                        <img
+                          src={item.images[0]}
+                          alt={displayTitle}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <ImageOff className="w-4 h-4 text-zinc-600" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[11px] text-zinc-600 truncate">
+                        {LISTING_STATUS_LABELS[item.status]} · {CATEGORY_LABEL_MAP[item.category]}
+                      </p>
+                      <p className="text-sm font-semibold text-zinc-950 group-hover:text-emerald-900 truncate">
+                        {displayTitle}
+                      </p>
+                      <p className="font-mono text-xs font-semibold text-emerald-950 tabular-nums">
+                        {formatGhs(item.pricePesewas)}
+                      </p>
+                    </div>
+                  </Link>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <Link
-                    to={`/listings/${item.id}/flyer`}
-                    aria-label={`Print QR code flyer for ${item.title}`}
-                    className={`inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 px-2.5 sm:px-3 py-2 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
-                  >
-                    <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">QR Flyer</span>
-                  </Link>
-                  <Link
-                    to={`/listings/${item.id}/edit`}
-                    aria-label={`Edit ${item.title}`}
-                    className={`inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 px-2.5 sm:px-3 py-2 text-xs font-medium text-zinc-900 bg-white hover:bg-stone-100 border border-stone-300 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
-                  >
-                    <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Edit</span>
-                  </Link>
-                </div>
-              </article>
-            ))}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Link
+                      to={`/listings/${item.id}/flyer`}
+                      aria-label={`Print QR code flyer for ${displayTitle}`}
+                      className={`inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 px-2.5 sm:px-3 py-2 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
+                    >
+                      <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">QR Flyer</span>
+                    </Link>
+                    <Link
+                      to={`/listings/${item.id}/edit`}
+                      aria-label={`Edit ${displayTitle}`}
+                      className={`inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 px-2.5 sm:px-3 py-2 text-xs font-medium text-zinc-900 bg-white hover:bg-stone-100 border border-stone-300 rounded-lg transition-colors whitespace-nowrap ${FOCUS_RING_CLASS}`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">Edit</span>
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

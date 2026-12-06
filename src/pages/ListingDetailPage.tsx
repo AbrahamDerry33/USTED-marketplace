@@ -38,7 +38,7 @@ import {
   resolveAvailableCheckoutPaymentMethod,
 } from '../lib/localPayments';
 import { formatGhs } from '../lib/money';
-import { validateListingImageUrls } from '../lib/listingValidation';
+import { formatDisplayTitle, validateListingImageUrls } from '../lib/listingValidation';
 import { isPrivatePreviewHost } from '../lib/mediaValidation';
 import { resolveBuyerReviewEligibility, summarizeSellerReviews } from '../lib/reviews';
 import { getListingById, updateListingStatus } from '../services/listingsService';
@@ -449,6 +449,7 @@ export function ListingDetailPage() {
   }
 
   const activeImageUrl = listing.images[activeImageIdx] || listing.images[0];
+  const displayTitle = formatDisplayTitle(listing.title);
 
   return (
     <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-28 sm:pt-10 sm:pb-24 space-y-6">
@@ -463,19 +464,19 @@ export function ListingDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Image Gallery */}
         <section className="lg:col-span-7 order-1 space-y-3">
-          <div className="aspect-[4/3] w-full bg-stone-100 border border-stone-200 rounded-xl overflow-hidden">
+          <div className="aspect-[4/3] w-full bg-[#F3F1EB] border border-stone-200 rounded-xl overflow-hidden">
             {activeImageUrl && !imgFailed ? (
               <img
                 src={activeImageUrl}
-                alt={`${listing.title} photo ${activeImageIdx + 1}`}
+                alt={`${displayTitle} photo ${activeImageIdx + 1}`}
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500 p-6 text-center space-y-1">
-                <ImageOff className="w-8 h-8 mb-1" aria-hidden="true" />
-                <span className="text-sm font-medium text-zinc-700">Image unavailable</span>
+              <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500 p-6 text-center space-y-1.5">
+                <ImageOff className="w-8 h-8 text-zinc-500" aria-hidden="true" />
+                <span className="text-sm font-medium text-zinc-600">Image unavailable</span>
                 {activeImageUrl && (() => {
                   try {
                     return isPrivatePreviewHost(new URL(activeImageUrl).hostname);
@@ -490,7 +491,7 @@ export function ListingDetailPage() {
                 {isOwner && listing.status !== 'removed' && (
                   <Link
                     to={`/listings/${listing.id}/edit`}
-                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors"
+                    className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-900 hover:underline"
                   >
                     <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                     Replace Photo in Edit Listing
@@ -543,7 +544,7 @@ export function ListingDetailPage() {
             </div>
 
             <h1 className="text-2xl font-bold tracking-tight text-zinc-900 text-balance">
-              {listing.title}
+              {displayTitle}
             </h1>
 
             <p className="font-mono text-2xl font-semibold text-emerald-900 tabular-nums">
@@ -551,58 +552,56 @@ export function ListingDetailPage() {
             </p>
           </div>
 
-          <div className="border-t border-stone-200 pt-4 space-y-2 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                <span className="text-zinc-600">
-                  Sold by <span className="font-medium text-zinc-900">{listing.sellerName}</span>
-                </span>
-                {(listing.sellerVerifiedStudent || sellerProfile?.verifiedStudent) && (
+          <div className="border-t border-stone-200 pt-4 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="text-zinc-600">
+                Sold by <span className="font-medium text-zinc-900">{listing.sellerName}</span>
+              </span>
+              {(listing.sellerVerifiedStudent || sellerProfile?.verifiedStudent) && (
+                <>
+                  <span className="text-zinc-300" aria-hidden="true">
+                    ·
+                  </span>
                   <VerifiedStudentBadge size="xs" />
-                )}
-                {!reviewsLoading &&
-                  ratingSummary.totalCount > 0 &&
-                  ratingSummary.averageRating !== null && (
-                    <>
-                      <span className="text-zinc-300" aria-hidden="true">
-                        ·
-                      </span>
-                      <a
-                        href="#listing-reviews"
-                        aria-label={`Seller rating ${ratingSummary.averageRating.toFixed(1)} out of 5 from ${ratingSummary.totalCount} reviews`}
-                        className="inline-flex items-center gap-1 text-zinc-800 hover:text-emerald-900 transition-colors"
-                      >
-                        <Star
-                          className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span className="font-mono tabular-nums font-semibold">
-                          {ratingSummary.averageRating.toFixed(1)}
-                        </span>
-                        <span className="font-mono tabular-nums text-zinc-500">
-                          ({ratingSummary.totalCount})
-                        </span>
-                      </a>
-                    </>
-                  )}
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {isOwner && (
+                </>
+              )}
+              {!reviewsLoading &&
+                ratingSummary.totalCount > 0 &&
+                ratingSummary.averageRating !== null && (
                   <>
-                    <button
-                      type="button"
-                      onClick={jumpToListingChat}
-                      className="inline-flex items-center gap-1 font-medium text-emerald-900 hover:underline whitespace-nowrap"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                      Buyer chats
-                    </button>
                     <span className="text-zinc-300" aria-hidden="true">
                       ·
                     </span>
+                    <a
+                      href="#listing-reviews"
+                      aria-label={`Seller rating ${ratingSummary.averageRating.toFixed(1)} out of 5 from ${ratingSummary.totalCount} reviews`}
+                      className="inline-flex items-center gap-1 text-zinc-800 hover:text-emerald-900 transition-colors"
+                    >
+                      <Star
+                        className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="font-mono tabular-nums font-semibold">
+                        {ratingSummary.averageRating.toFixed(1)}
+                      </span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        ({ratingSummary.totalCount})
+                      </span>
+                    </a>
                   </>
                 )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={jumpToListingChat}
+                className="inline-flex items-center gap-1.5 font-medium text-emerald-900 hover:underline whitespace-nowrap"
+              >
+                <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                {isOwner ? 'Buyer chats' : 'Chat'}
+              </button>
+              <div className="flex items-center gap-2 text-zinc-600">
                 <a
                   href="#listing-reviews"
                   className="font-medium text-zinc-600 hover:text-zinc-900 hover:underline whitespace-nowrap"
@@ -628,20 +627,18 @@ export function ListingDetailPage() {
               {listing.description}
             </p>
             {listing.category === 'clothing' && (listing.size || listing.color) && (
-              <dl className="pt-2 grid grid-cols-2 gap-2.5 text-xs">
+              <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600">
                 {listing.size && (
-                  <div className="bg-[#FAF9F6] border border-stone-200 rounded-lg px-3 py-2">
-                    <dt className="text-zinc-500 font-medium">Size</dt>
-                    <dd className="text-zinc-900 font-semibold mt-0.5">{listing.size}</dd>
-                  </div>
+                  <span>
+                    Size: <strong className="font-medium text-zinc-900">{listing.size}</strong>
+                  </span>
                 )}
                 {listing.color && (
-                  <div className="bg-[#FAF9F6] border border-stone-200 rounded-lg px-3 py-2">
-                    <dt className="text-zinc-500 font-medium">Color</dt>
-                    <dd className="text-zinc-900 font-semibold mt-0.5">{listing.color}</dd>
-                  </div>
+                  <span>
+                    Color: <strong className="font-medium text-zinc-900">{listing.color}</strong>
+                  </span>
                 )}
-              </dl>
+              </div>
             )}
           </div>
 
@@ -670,7 +667,7 @@ export function ListingDetailPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Link
                       to={`/listings/${listing.id}/flyer`}
-                      aria-label={`Generate and print QR code flyer for ${listing.title}`}
+                      aria-label={`Generate and print QR code flyer for ${displayTitle}`}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
                     >
                       <QrCode className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -679,7 +676,7 @@ export function ListingDetailPage() {
                     {listing.status === 'active' && (
                       <Link
                         to={`/dashboard?tab=advertising&boost=${listing.id}`}
-                        aria-label={`Boost ${listing.title} in Campus Spotlight`}
+                        aria-label={`Boost ${displayTitle} in Campus Spotlight`}
                         className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium text-forest bg-forest-tint hover:bg-forest-border/40 border border-forest-border rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
                       >
                         <Megaphone className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -821,10 +818,8 @@ export function ListingDetailPage() {
                                   {option.title}
                                 </span>
                                 <span
-                                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap ${
-                                    isDisabled
-                                      ? 'bg-stone-200/80 border-stone-300 text-zinc-700'
-                                      : 'bg-white border-stone-300 text-zinc-800'
+                                  className={`text-[11px] font-medium whitespace-nowrap ${
+                                    isDisabled ? 'text-zinc-500' : 'text-emerald-900'
                                   }`}
                                 >
                                   {availability.badgeText}
@@ -925,8 +920,8 @@ export function ListingDetailPage() {
                     aria-pressed={isFavorite(listing.id)}
                     aria-label={
                       isFavorite(listing.id)
-                        ? `Remove ${listing.title} from Saved Items`
-                        : `Save ${listing.title} to Saved Items`
+                        ? `Remove ${displayTitle} from Saved Items`
+                        : `Save ${displayTitle} to Saved Items`
                     }
                     className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-medium rounded-lg border transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
                       isFavorite(listing.id)
@@ -985,7 +980,7 @@ export function ListingDetailPage() {
                       )}
                       <Link
                         to={`/listings/${listing.id}/flyer`}
-                        aria-label={`Open printable QR code flyer for ${listing.title}`}
+                        aria-label={`Open printable QR code flyer for ${displayTitle}`}
                         className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-zinc-700 hover:text-emerald-900 hover:underline"
                       >
                         <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1021,8 +1016,8 @@ export function ListingDetailPage() {
                         aria-pressed={isFavorite(listing.id)}
                         aria-label={
                           isFavorite(listing.id)
-                            ? `Remove ${listing.title} from Saved Items`
-                            : `Save ${listing.title} to Saved Items`
+                            ? `Remove ${displayTitle} from Saved Items`
+                            : `Save ${displayTitle} to Saved Items`
                         }
                         className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] scroll-mb-24 text-sm font-medium rounded-lg border transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
                           isFavorite(listing.id)

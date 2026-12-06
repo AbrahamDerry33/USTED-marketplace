@@ -19,6 +19,7 @@ import {
   PAYMENT_METHOD_LABELS,
   resolveNormalizedPaymentStatus,
 } from '../lib/localPayments';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { formatGhs } from '../lib/money';
 import {
   canUserCancelOrder,
@@ -278,7 +279,7 @@ export function OrderDetailsPage() {
                 to={`/listings/${order.listingId}`}
                 className="inline-flex items-center gap-1.5 hover:text-emerald-900"
               >
-                {order.listingTitle}
+                {formatDisplayTitle(order.listingTitle, 'Campus Item')}
                 <ExternalLink className="w-4 h-4 text-zinc-400" aria-hidden="true" />
               </Link>
             </h1>
@@ -373,7 +374,7 @@ export function OrderDetailsPage() {
           {isBuyer && order.status === 'completed' && (
             <Link
               to={`/listings/${order.listingId}?review=write#listing-reviews`}
-              aria-label={`Rate and review this transaction for ${order.listingTitle}`}
+              aria-label={`Rate and review this transaction for ${formatDisplayTitle(order.listingTitle, 'Campus Item')}`}
               className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
             >
               <Star className="w-3.5 h-3.5" aria-hidden="true" />

@@ -189,7 +189,13 @@ export function selectSpotlightListings(
   nowMs = Date.now(),
   maxItems = 10
 ): SpotlightSelection {
-  const activeListings = listings.filter((item) => item.status === 'active');
+  const seenIds = new Set<string>();
+  const activeListings: Listing[] = [];
+  for (const item of listings) {
+    if (item.status !== 'active' || seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    activeListings.push(item);
+  }
 
   const boosted = activeListings
     .filter((item) => isActiveBoostedListing(item, nowMs))

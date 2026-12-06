@@ -7,6 +7,7 @@ import {
   truncateFlyerDescription,
   type FlyerLayoutMode,
 } from '../lib/listingFlyer';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { formatGhs } from '../lib/money';
 import type { Listing } from '../types/marketplace';
 
@@ -80,12 +81,13 @@ function CompactFlyerHalf({
 }) {
   const categoryLabel = CATEGORY_LABEL_MAP[listing.category];
   const conditionLabel = CONDITION_LABEL_MAP[listing.condition];
+  const displayTitle = formatDisplayTitle(listing.title);
   const descriptionExcerpt = truncateFlyerDescription(listing.description, includePhoto ? 120 : 185);
   const priceText = formatGhs(listing.pricePesewas);
 
   return (
     <article
-      aria-label={`Compact campus flyer copy ${copyIndex} for ${listing.title}`}
+      aria-label={`Compact campus flyer copy ${copyIndex} for ${displayTitle}`}
       className={`rounded-xl border p-5 sm:p-6 space-y-4 ${
         monochrome ? 'border-zinc-900 bg-white' : 'border-stone-300 bg-white'
       }`}
@@ -108,7 +110,7 @@ function CompactFlyerHalf({
         <div className="sm:col-span-8 print:col-span-8 space-y-2.5 min-w-0">
           <div className="space-y-1">
             <h2 className="text-xl font-bold tracking-tight text-zinc-950 leading-snug text-balance">
-              {listing.title}
+              {displayTitle}
             </h2>
             <p
               className={`font-mono text-2xl font-bold tabular-nums ${
@@ -124,7 +126,7 @@ function CompactFlyerHalf({
               <div className="col-span-5">
                 <FlyerPhoto
                   imageUrl={listing.images[0]}
-                  title={listing.title}
+                  title={displayTitle}
                   monochrome={monochrome}
                   aspectClass="aspect-[4/3]"
                 />
@@ -161,7 +163,7 @@ function CompactFlyerHalf({
           >
             <img
               src={qrSvgDataUrl}
-              alt={`QR code linking to ${listing.title} on Campus Market`}
+              alt={`QR code linking to ${displayTitle} on Campus Market`}
               className="w-full h-full object-contain"
             />
           </div>
@@ -186,6 +188,7 @@ export function ListingFlyerPreview({
 }: ListingFlyerPreviewProps) {
   const categoryLabel = CATEGORY_LABEL_MAP[listing.category];
   const conditionLabel = CONDITION_LABEL_MAP[listing.condition];
+  const displayTitle = formatDisplayTitle(listing.title);
   const priceText = formatGhs(listing.pricePesewas);
   const cleanNote = sanitizeFlyerNote(meetupNote);
 
@@ -232,7 +235,7 @@ export function ListingFlyerPreview({
 
   return (
     <article
-      aria-label={`Printable campus flyer for ${listing.title}`}
+      aria-label={`Printable campus flyer for ${displayTitle}`}
       className={`bg-white border rounded-xl p-6 sm:p-9 shadow-sm print:border-0 print:rounded-none print:shadow-none print:p-0 flex flex-col justify-between ${
         monochrome ? 'border-zinc-900' : 'border-stone-300'
       } ${isTearOff ? 'space-y-5' : 'space-y-6'}`}
@@ -263,7 +266,7 @@ export function ListingFlyerPreview({
               isTearOff ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
             }`}
           >
-            {listing.title}
+            {displayTitle}
           </h2>
           <p
             className={`font-mono font-bold tabular-nums whitespace-nowrap shrink-0 ${
@@ -277,7 +280,7 @@ export function ListingFlyerPreview({
         {includePhoto && listing.images[0] && (
           <FlyerPhoto
             imageUrl={listing.images[0]}
-            title={listing.title}
+            title={displayTitle}
             monochrome={monochrome}
             aspectClass={isTearOff ? 'aspect-[16/9] max-h-56' : 'aspect-[16/10] max-h-80'}
           />
@@ -302,7 +305,7 @@ export function ListingFlyerPreview({
         >
           <img
             src={qrSvgDataUrl}
-            alt={`QR code linking to ${listing.title} on Campus Market`}
+            alt={`QR code linking to ${displayTitle} on Campus Market`}
             className="w-full h-full object-contain"
           />
         </div>
@@ -356,12 +359,12 @@ export function ListingFlyerPreview({
                 <div className="w-16 h-16 p-0.5 bg-white shrink-0">
                   <img
                     src={qrSvgDataUrl}
-                    alt={`Tear-off QR tab ${idx + 1} for ${listing.title}`}
+                    alt={`Tear-off QR tab ${idx + 1} for ${displayTitle}`}
                     className="w-full h-full object-contain"
                   />
                 </div>
                 <p className="text-[10px] font-semibold text-zinc-950 line-clamp-2 leading-tight w-full">
-                  {listing.title}
+                  {displayTitle}
                 </p>
                 <p
                   className={`font-mono text-[11px] font-bold tabular-nums ${

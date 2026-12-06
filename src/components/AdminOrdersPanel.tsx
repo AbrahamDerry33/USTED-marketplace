@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ExternalLink, Receipt, Search, ShieldCheck, XCircle } from 'lucide-react';
 import { ORDER_STATUS_META } from '../lib/dashboardSummary';
 import { PAYMENT_METHOD_LABELS } from '../lib/localPayments';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { formatGhs } from '../lib/money';
 import {
   formatCancellationActorRole,
@@ -293,7 +294,7 @@ export function AdminOrdersPanel({ orders, loading, error }: AdminOrdersPanelPro
                           to={`/listings/${order.listingId}`}
                           className={`inline-flex items-center gap-1 text-sm sm:text-base font-semibold text-zinc-950 hover:text-emerald-900 rounded ${FOCUS_RING_CLASS}`}
                         >
-                          {order.listingTitle}
+                          {formatDisplayTitle(order.listingTitle, 'Campus Item')}
                           <ExternalLink className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
                         </Link>
                         <span className="font-mono text-sm font-semibold text-zinc-950 tabular-nums">

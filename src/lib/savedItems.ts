@@ -6,6 +6,7 @@ import {
 } from '../config/marketplace';
 import type { FavoriteItem, Listing, ListingCategory } from '../types/marketplace';
 import {
+  formatDisplayTitle,
   isValidFirestoreId,
   isValidListingCategory,
   stripHtmlTags,
@@ -139,8 +140,10 @@ export function resolveSavedItems(
         ? listing.pricePesewas - savedPricePesewas
         : null;
 
-    const displayTitle =
-      listing?.title || favorite.savedTitle || 'Removed campus listing';
+    const displayTitle = formatDisplayTitle(
+      listing?.title || favorite.savedTitle,
+      'Removed campus listing'
+    );
 
     const displayCategory =
       listing?.category ??

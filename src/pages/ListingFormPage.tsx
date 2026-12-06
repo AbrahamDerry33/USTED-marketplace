@@ -11,6 +11,7 @@ import {
 } from '../config/marketplace';
 import { useAuth } from '../context/AuthContext';
 import {
+  formatDisplayTitle,
   formatListingTitle,
   validateImageFiles,
   validateListingForm,
@@ -104,7 +105,7 @@ export function ListingFormPage() {
           setSubmitError('Removed listings cannot be edited.');
           return;
         }
-        setTitle(item.title);
+        setTitle(formatDisplayTitle(item.title));
         setDescription(item.description);
         setPriceGhs(pesewasToGhsString(item.pricePesewas));
         setCategory(item.category);

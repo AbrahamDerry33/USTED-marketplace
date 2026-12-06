@@ -1,22 +1,22 @@
 @import "tailwindcss";
 
 :root {
-  /* Surfaces — Warm Alabaster */
-  --bg-canvas: #faf9f6;
+  /* Surfaces — Clean Modern Canvas */
+  --bg-canvas: #fafafa;
   --bg-surface: #ffffff;
-  --bg-subtle: #f3f1eb;
-  --bg-muted: #e7e4db;
+  --bg-subtle: #f4f4f5;
+  --bg-muted: #e4e4e7;
 
   /* Borders & Dividers */
-  --border-subtle: #e7e5e4;
-  --border-strong: #d6d3d1;
+  --border-subtle: #e4e4e7;
+  --border-strong: #d4d4d8;
 
   /* Typography — Deep Charcoal */
-  --ink-primary: #18181b;
+  --ink-primary: #09090b;
   --ink-secondary: #52525b;
   --ink-muted: #71717a;
 
-  /* Brand — Forest Emerald */
+  /* Brand — Modern Forest Emerald */
   --emerald-forest: #064e3b;
   --emerald-deep: #022c22;
   --emerald-mid: #047857;
@@ -36,17 +36,17 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   /* Surfaces */
-  --color-alabaster: #faf9f6;
-  --color-alabaster-subtle: #f3f1eb;
-  --color-alabaster-muted: #e7e4db;
+  --color-alabaster: #fafafa;
+  --color-alabaster-subtle: #f4f4f5;
+  --color-alabaster-muted: #e4e4e7;
   --color-surface: #ffffff;
 
   /* Ink */
-  --color-ink: #18181b;
+  --color-ink: #09090b;
   --color-ink-muted: #52525b;
   --color-ink-subtle: #71717a;
 
-  /* Forest Emerald Brand */
+  /* Brand Palette */
   --color-forest: #064e3b;
   --color-forest-hover: #022c22;
   --color-forest-accent: #047857;
@@ -54,8 +54,8 @@
   --color-forest-border: #a7f3d0;
 
   /* Borders */
-  --color-line: #e7e5e4;
-  --color-line-strong: #d6d3d1;
+  --color-line: #e4e4e7;
+  --color-line-strong: #d4d4d8;
 
   /* Status */
   --color-warning-bg: #fffbeb;

@@ -19,6 +19,7 @@ import { resolveRenderableMediaUrl } from '../lib/apiConfig';
 import { db, functions, handleFirestoreError, OperationType } from '../lib/firebase';
 import { uploadImageWithFallback } from '../lib/imageUpload';
 import {
+  formatDisplayTitle,
   isPermanentHttpsImageUrl,
   isValidFirestoreId,
   stripHtmlTags,
@@ -127,7 +128,7 @@ function mapOrderDoc(
   return {
     id: String(data.id || snapshot.id),
     listingId: String(data.listingId || ''),
-    listingTitle: String(data.listingTitle || 'Campus Item'),
+    listingTitle: formatDisplayTitle(String(data.listingTitle || ''), 'Campus Item'),
     buyerId: String(data.buyerId || ''),
     sellerId: String(data.sellerId || ''),
     currency: 'GHS',
@@ -247,7 +248,7 @@ export async function createLocalOrder(params: {
     batch.set(orderRef, {
       id: orderRef.id,
       listingId: listing.id,
-      listingTitle: listing.title.slice(0, 100),
+      listingTitle: formatDisplayTitle(listing.title, 'Campus Item').slice(0, 100),
       buyerId,
       sellerId: listing.sellerId,
       currency: 'GHS',

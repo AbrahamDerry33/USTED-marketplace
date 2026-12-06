@@ -1,10 +1,27 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bookmark, ChevronDown, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Bookmark,
+  ChevronDown,
+  MapPin,
+  MessageSquare,
+  Plus,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  X,
+} from 'lucide-react';
 import { CategoryFilterSidebar } from '../components/CategoryFilterSidebar';
 import { ListingCard } from '../components/ListingCard';
 import { SpotlightBillboard } from '../components/SpotlightBillboard';
-import { CATEGORY_LABEL_MAP, CONDITION_LABEL_MAP, LISTING_SORT_OPTIONS } from '../config/marketplace';
+import {
+  CATEGORY_LABEL_MAP,
+  CONDITION_LABEL_MAP,
+  LISTING_CATEGORIES,
+  LISTING_SORT_OPTIONS,
+} from '../config/marketplace';
 import { useAuth } from '../context/AuthContext';
 import { useFavorites } from '../hooks/useFavorites';
 import {
@@ -136,7 +153,7 @@ export function BrowsePage() {
 
   const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isVerified && catalogSectionRef.current) {
+    if (catalogSectionRef.current && typeof catalogSectionRef.current.scrollIntoView === 'function') {
       catalogSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
@@ -370,32 +387,86 @@ export function BrowsePage() {
     if (selectedCategories.length === 1) {
       return CATEGORY_LABEL_MAP[selectedCategories[0]];
     }
-    return sortBy === 'newest' ? 'Newest Listings' : 'All Listings';
+    return sortBy === 'newest' ? 'New Arrivals' : 'All Listings';
   })();
 
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
-      {/* BrowsePage Header with Integrated Keyword Search */}
-      <header
-        aria-label="Browse marketplace"
-        className="bg-white border border-stone-200 rounded-xl overflow-hidden"
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
+      {/* Modern Editorial Storefront Hero */}
+      <section
+        aria-label="Storefront hero"
+        className="bg-white border border-zinc-200/80 rounded-2xl overflow-hidden shadow-2xs"
       >
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-center space-y-4">
-            <p className="text-xs font-medium text-emerald-900">
-              Campus Exchange · Priced in Ghana Cedis
+          <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-center space-y-5">
+            <p className="text-xs font-medium text-emerald-800 tracking-wide">
+              Student Marketplace · Priced in Ghana Cedis (GHS)
             </p>
-            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-zinc-900 text-balance leading-tight">
-              Buy and sell campus essentials safely across campus.
+            <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-zinc-950 text-balance leading-[1.08]">
+              Everything you need for campus life.
             </h1>
             <p className="text-sm sm:text-base text-zinc-600 max-w-xl leading-relaxed">
-              Electronics, books, furniture, and dorm essentials from verified Campus Market accounts.
+              Shop laptops, textbooks, fashion, and dorm essentials from fellow students with Mobile
+              Money pre-payment, campus meetup, and handover PIN protection.
             </p>
+
+            {/* Clean Integrated Hero Search */}
+            <form
+              role="search"
+              aria-label="Search campus listings"
+              onSubmit={handleSearchSubmit}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 max-w-xl pt-1"
+            >
+              <div className="relative flex-1 min-w-0">
+                <label htmlFor="browse-header-search" className="sr-only">
+                  Search items by name or keywords
+                </label>
+                <Search
+                  className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  id="browse-header-search"
+                  type="text"
+                  inputMode="search"
+                  autoComplete="off"
+                  value={queryText}
+                  onChange={(e) => handleQueryChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && queryText) {
+                      e.preventDefault();
+                      clearSearchQuery(true);
+                    }
+                  }}
+                  placeholder="Search laptops, phones, textbooks, hoodies..."
+                  className="w-full min-h-[46px] pl-10 pr-10 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:bg-white focus:border-zinc-900 transition-colors"
+                />
+                {queryText && (
+                  <button
+                    type="button"
+                    onClick={() => clearSearchQuery(true)}
+                    aria-label="Clear search"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-500 hover:text-zinc-950 hover:bg-zinc-200/70"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 min-h-[46px] text-sm font-semibold text-white bg-zinc-950 hover:bg-zinc-800 rounded-xl transition-colors whitespace-nowrap shrink-0"
+              >
+                Search
+              </button>
+            </form>
+
             <div className="flex flex-wrap items-center gap-3 pt-1">
               {isVerified ? (
                 <Link
                   to="/sell"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors whitespace-nowrap"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   Post a Listing
@@ -403,439 +474,471 @@ export function BrowsePage() {
               ) : (
                 <Link
                   to="/auth"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors whitespace-nowrap"
                 >
                   {user ? 'Verify Email' : 'Sign In / Sign Up'}
                 </Link>
               )}
-              <Link
-                to="/my-listings"
-                className="inline-flex items-center px-4 py-2.5 text-sm font-medium text-zinc-800 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors whitespace-nowrap"
+              <button
+                type="button"
+                onClick={() => {
+                  if (catalogSectionRef.current) {
+                    catalogSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-zinc-800 bg-zinc-100 hover:bg-zinc-200/80 rounded-xl transition-colors whitespace-nowrap"
               >
-                My Listings
-              </Link>
+                Browse Catalog
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
             </div>
           </div>
 
-          <div className="lg:col-span-5 min-h-[200px] lg:min-h-[260px] bg-stone-100 relative">
+          <div className="lg:col-span-5 min-h-[220px] sm:min-h-[280px] lg:min-h-full bg-zinc-100 relative">
             <img
               src="/src/assets/images/campus_market_hero_1794902420491.jpg"
-              alt="Student laptop, textbooks, and headphones on a university library desk"
+              alt="Laptop, textbooks, and headphones on a university study desk"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
           </div>
         </div>
+      </section>
 
-        {/* Header Text-Based Search Bar */}
-        <div className="border-t border-stone-200 bg-[#FAF9F6]/70 px-5 sm:px-8 py-4">
-          <form
-            role="search"
-            aria-label="Search campus listings"
-            onSubmit={handleSearchSubmit}
-            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+      {/* Interactive Quick Category Filter Strip */}
+      {isVerified && (
+        <section aria-label="Quick category filter" className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => updateSelectedCategories([])}
+            aria-pressed={selectedCategories.length === 0}
+            className={`px-4 py-2 text-sm font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
+              selectedCategories.length === 0
+                ? 'bg-zinc-950 text-white border-zinc-950'
+                : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 hover:text-zinc-950'
+            }`}
           >
-            <div className="relative flex-1 min-w-0">
-              <label htmlFor="browse-header-search" className="sr-only">
-                Search items by name or keywords
-              </label>
-              <Search
-                className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                ref={searchInputRef}
-                id="browse-header-search"
-                type="text"
-                inputMode="search"
-                autoComplete="off"
-                value={queryText}
-                onChange={(e) => handleQueryChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && queryText) {
-                    e.preventDefault();
-                    clearSearchQuery(true);
-                  }
-                }}
-                placeholder="Search items by name or keywords (e.g. calculator, kettle, textbook)..."
-                className="w-full min-h-[44px] pl-10 pr-12 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 bg-white border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-900 focus:border-emerald-900 transition-colors"
-              />
-              {queryText && (
-                <button
-                  type="button"
-                  onClick={() => clearSearchQuery(true)}
-                  aria-label="Clear search"
-                  className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-10 h-10 rounded-md text-zinc-500 hover:text-zinc-900 hover:bg-stone-100 transition-colors focus-visible:outline-2 focus-visible:outline-emerald-900"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] text-sm font-medium text-zinc-900 bg-white border border-stone-300 hover:bg-stone-100 rounded-lg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
-            >
-              Search
-            </button>
-          </form>
-        </div>
-      </header>
+            All Categories
+          </button>
+          {LISTING_CATEGORIES.map((cat) => {
+            const active = selectedCategories.length === 1 && selectedCategories[0] === cat.value;
+            return (
+              <button
+                key={cat.value}
+                type="button"
+                onClick={() => updateSelectedCategories(active ? [] : [cat.value])}
+                aria-pressed={active}
+                className={`px-4 py-2 text-sm font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-zinc-950 text-white border-zinc-950'
+                    : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 hover:text-zinc-950'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </section>
+      )}
 
       {/* Verification Gate for Unverified Visitors */}
       {!authLoading && (!user || !isVerified) && (
-        <section className="bg-white border border-stone-200 rounded-xl p-6 sm:p-8 text-center space-y-3">
-          <h2 className="text-lg font-semibold text-zinc-900">
-            Sign in to browse and trade campus essentials
+        <section
+          ref={catalogSectionRef}
+          className="bg-white border border-zinc-200 rounded-2xl p-8 sm:p-10 text-center space-y-3"
+        >
+          <h2 className="text-xl font-bold text-zinc-950">
+            Sign in to browse live campus listings
           </h2>
-          <p className="text-sm text-zinc-600 max-w-lg mx-auto">
+          <p className="text-sm text-zinc-600 max-w-lg mx-auto leading-relaxed">
             {trimmedQuery
               ? `Sign in and verify your email to search active campus listings matching "${trimmedQuery}".`
-              : 'Sign up with any valid email address (Gmail, Yahoo, Outlook, or university email) and verify your inbox to browse, save items, and trade safely on campus.'}
+              : 'Create an account with any valid email address and verify your inbox to browse listings, message sellers, save items, and place orders.'}
           </p>
-          <div className="pt-1">
+          <div className="pt-2">
             <Link
               to="/auth"
-              className="inline-flex items-center px-4 py-2.5 text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors"
+              className="inline-flex items-center px-5 py-2.5 text-sm font-semibold text-white bg-zinc-950 hover:bg-zinc-800 rounded-xl transition-colors"
             >
-              {user ? 'Complete Email Verification' : 'Sign In / Sign Up'}
+              {user ? 'Complete Email Verification' : 'Sign In / Create Account'}
             </Link>
           </div>
         </section>
       )}
 
-      {/* Compact Campus Spotlight Billboard right below the search bar */}
+      {/* Spotlight Billboard & Main Product Catalog */}
       {isVerified && (
-        <SpotlightBillboard
-          listings={listings}
-          loading={loadingListings}
-          onRecordImpression={(listingId) => {
-            void recordSpotlightImpression(listingId);
-          }}
-          onRecordClick={(listingId) => {
-            void recordSpotlightClick(listingId);
-          }}
-        />
-      )}
+        <>
+          <SpotlightBillboard
+            listings={listings}
+            loading={loadingListings}
+            onRecordImpression={(listingId) => {
+              void recordSpotlightImpression(listingId);
+            }}
+            onRecordClick={(listingId) => {
+              void recordSpotlightClick(listingId);
+            }}
+          />
 
-      {/* Marketplace Catalog with Category Filtering Sidebar */}
-      {isVerified && (
-        <div
-          ref={catalogSectionRef}
-          className="flex flex-col lg:flex-row items-start gap-6 lg:gap-8 scroll-mt-20"
-        >
-          {/* Desktop Persistent Sticky Sidebar */}
-          <div className="hidden lg:block w-60 xl:w-64 shrink-0 lg:sticky lg:top-20">
-            <CategoryFilterSidebar
-              selectedCategories={selectedCategories}
-              categoryCounts={categoryCounts}
-              totalMatchingCount={listingsMatchingForCategoryCounts.length}
-              selectedConditions={selectedConditions}
-              conditionCounts={conditionCounts}
-              totalConditionMatchingCount={listingsMatchingForConditionCounts.length}
-              minPriceGhs={minPriceGhs}
-              maxPriceGhs={maxPriceGhs}
-              hasActiveFilters={hasActiveFilters}
-              onToggleCategory={toggleCategory}
-              onClearCategories={() => updateSelectedCategories([])}
-              onToggleCondition={toggleCondition}
-              onClearConditions={() => updateSelectedConditions([])}
-              onMinPriceChange={setMinPriceGhs}
-              onMaxPriceChange={setMaxPriceGhs}
-              onClearAll={clearFilters}
-            />
-          </div>
+          <div
+            ref={catalogSectionRef}
+            className="flex flex-col lg:flex-row items-start gap-6 lg:gap-8 scroll-mt-20"
+          >
+            {/* Desktop Sticky Filter Sidebar */}
+            <div className="hidden lg:block w-60 xl:w-64 shrink-0 lg:sticky lg:top-20">
+              <CategoryFilterSidebar
+                idPrefix="desktop"
+                selectedCategories={selectedCategories}
+                categoryCounts={categoryCounts}
+                totalMatchingCount={listingsMatchingForCategoryCounts.length}
+                selectedConditions={selectedConditions}
+                conditionCounts={conditionCounts}
+                totalConditionMatchingCount={listingsMatchingForConditionCounts.length}
+                minPriceGhs={minPriceGhs}
+                maxPriceGhs={maxPriceGhs}
+                hasActiveFilters={hasActiveFilters}
+                onToggleCategory={toggleCategory}
+                onClearCategories={() => updateSelectedCategories([])}
+                onToggleCondition={toggleCondition}
+                onClearConditions={() => updateSelectedConditions([])}
+                onMinPriceChange={setMinPriceGhs}
+                onMaxPriceChange={setMaxPriceGhs}
+                onClearAll={clearFilters}
+              />
+            </div>
 
-          {/* Main Catalog Column */}
-          <div className="flex-1 min-w-0 w-full space-y-5">
-            {/* Catalog View Switcher, Results Header, Sort Control & Active Filters */}
-            <section aria-label="Active listings" className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                {/* Segmented View Switcher: All Listings vs Saved Wishlist */}
-                <div
-                  role="group"
-                  aria-label="Browse view"
-                  className="inline-flex items-center p-1 bg-stone-100 border border-stone-200/80 rounded-lg shrink-0"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSavedOnlyChange(false)}
-                    aria-pressed={!savedOnly}
-                    className={`min-h-[38px] px-3.5 py-1.5 text-sm rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
-                      !savedOnly
-                        ? 'bg-white text-zinc-900 font-semibold shadow-xs'
-                        : 'text-zinc-600 hover:text-zinc-900 font-medium'
-                    }`}
+            {/* Product Grid Column */}
+            <div className="flex-1 min-w-0 w-full space-y-5">
+              <section aria-label="Active listings" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div
+                    role="group"
+                    aria-label="Browse view"
+                    className="inline-flex items-center p-1 bg-zinc-100 border border-zinc-200/80 rounded-xl shrink-0"
                   >
-                    All Listings
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSavedOnlyChange(true)}
-                    aria-pressed={savedOnly}
-                    className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-sm rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
-                      savedOnly
-                        ? 'bg-white text-zinc-900 font-semibold shadow-xs'
-                        : 'text-zinc-600 hover:text-zinc-900 font-medium'
-                    }`}
-                  >
-                    <Bookmark
-                      className={`w-3.5 h-3.5 ${savedOnly ? 'text-emerald-900 fill-current' : 'text-zinc-600'}`}
-                      aria-hidden="true"
-                    />
-                    <span>Saved</span>
-                    <span className="font-mono text-xs text-zinc-600 tabular-nums">
-                      ({activeSavedCount})
-                    </span>
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
-                  <div className="flex items-center gap-2 shrink-0">
-                    <label
-                      htmlFor="browse-sort-select"
-                      className="text-xs font-medium text-zinc-600 whitespace-nowrap shrink-0"
-                    >
-                      Sort by
-                    </label>
-                    <div className="relative">
-                      <select
-                        id="browse-sort-select"
-                        aria-label="Sort listings"
-                        value={sortBy}
-                        onChange={(e) => handleSortChange(e.target.value as ListingSortOption)}
-                        className="appearance-none min-h-[44px] sm:min-h-[40px] pl-3 pr-9 py-2 text-sm font-medium text-zinc-800 bg-white border border-stone-300 rounded-lg hover:border-stone-400 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-900 focus:border-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        {LISTING_SORT_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        className="w-4 h-4 text-zinc-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setMobileFiltersOpen((prev) => !prev)}
-                    aria-expanded={mobileFiltersOpen}
-                    aria-controls="mobile-category-filters"
-                    className="lg:hidden inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] text-sm font-medium text-zinc-800 bg-white border border-stone-300 rounded-lg hover:bg-stone-50 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
-                    Filters
-                    {activeFilterCount > 0 && (
-                      <span className="font-mono text-xs text-emerald-900 tabular-nums">
-                        ({activeFilterCount})
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold text-zinc-900 min-w-0 break-words">
-                  {resultsHeading}{' '}
-                  <span className="text-sm font-normal text-zinc-500 font-mono tabular-nums">
-                    ({filteredListings.length})
-                  </span>
-                </h2>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  {savedOnly && (
-                    <Link
-                      to="/saved"
-                      aria-label="Open full Saved Items page"
-                      className="text-xs font-semibold text-emerald-950 hover:underline underline-offset-4 whitespace-nowrap rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
-                    >
-                      Manage Saved Items
-                    </Link>
-                  )}
-                  {hasActiveFilters && (
-                    <button
-                      type="button"
-                      onClick={clearFilters}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-emerald-900 hover:underline whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 rounded"
-                    >
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                      Clear filters
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Mobile / Tablet Collapsible Sidebar */}
-              {mobileFiltersOpen && (
-                <div id="mobile-category-filters" className="lg:hidden">
-                  <CategoryFilterSidebar
-                    selectedCategories={selectedCategories}
-                    categoryCounts={categoryCounts}
-                    totalMatchingCount={listingsMatchingForCategoryCounts.length}
-                    selectedConditions={selectedConditions}
-                    conditionCounts={conditionCounts}
-                    totalConditionMatchingCount={listingsMatchingForConditionCounts.length}
-                    minPriceGhs={minPriceGhs}
-                    maxPriceGhs={maxPriceGhs}
-                    hasActiveFilters={hasActiveFilters}
-                    onToggleCategory={toggleCategory}
-                    onClearCategories={() => updateSelectedCategories([])}
-                    onToggleCondition={toggleCondition}
-                    onClearConditions={() => updateSelectedConditions([])}
-                    onMinPriceChange={setMinPriceGhs}
-                    onMaxPriceChange={setMaxPriceGhs}
-                    onClearAll={clearFilters}
-                  />
-                </div>
-              )}
-
-              {(trimmedQuery !== '' ||
-                Boolean(selectedSellerId) ||
-                selectedCategories.length > 0 ||
-                selectedConditions.length > 0) && (
-                <div
-                  className="flex flex-wrap items-center gap-2"
-                  aria-label="Active search, seller, category, and condition filters"
-                >
-                  {selectedSellerId && (
-                    <button
-                      type="button"
-                      onClick={clearSellerFilter}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-md transition-colors max-w-full"
-                    >
-                      <span className="truncate max-w-[220px]">Seller: {sellerDisplayName}</span>
-                      <X className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    </button>
-                  )}
-
-                  {trimmedQuery !== '' && (
-                    <button
-                      type="button"
-                      onClick={() => clearSearchQuery(false)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-800 bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded-md transition-colors max-w-full"
-                    >
-                      <span className="truncate max-w-[220px]">Keyword: &ldquo;{trimmedQuery}&rdquo;</span>
-                      <X className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    </button>
-                  )}
-
-                  {selectedCategories.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => toggleCategory(cat)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-md transition-colors whitespace-nowrap"
-                    >
-                      <span>{CATEGORY_LABEL_MAP[cat]}</span>
-                      <X className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  ))}
-
-                  {selectedConditions.map((cond) => (
-                    <button
-                      key={cond}
-                      type="button"
-                      onClick={() => toggleCondition(cond)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-800 bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded-md transition-colors whitespace-nowrap"
-                    >
-                      <span>Condition: {CONDITION_LABEL_MAP[cond]}</span>
-                      <X className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {(loadError || favoritesError) && (
-                <div
-                  className="bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 text-sm"
-                  role="alert"
-                >
-                  {loadError || favoritesError}
-                </div>
-              )}
-
-              {loadingListings ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                  {[1, 2, 3, 4, 5, 6].map((n) => (
-                    <div
-                      key={n}
-                      className="bg-white border border-stone-200 rounded-xl overflow-hidden animate-pulse"
-                    >
-                      <div className="aspect-[4/3] bg-stone-200" />
-                      <div className="p-4 space-y-2">
-                        <div className="h-3 w-1/2 bg-stone-200 rounded" />
-                        <div className="h-4 w-3/4 bg-stone-200 rounded" />
-                        <div className="h-4 w-1/3 bg-stone-200 rounded" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : filteredListings.length === 0 ? (
-                <div className="bg-white border border-stone-200 rounded-xl p-8 text-center space-y-3">
-                  <h3 className="text-base font-semibold text-zinc-900">
-                    {savedOnly && activeSavedCount === 0
-                      ? 'No saved items yet'
-                      : savedOnly
-                        ? 'No saved listings match your filters'
-                        : hasActiveFilters
-                          ? 'No listings match your search or filters'
-                          : 'No active listings yet'}
-                  </h3>
-                  <p className="text-sm text-zinc-600 max-w-md mx-auto">
-                    {savedOnly && activeSavedCount === 0
-                      ? 'Tap the bookmark button on any campus listing to save items here and sync them across your devices.'
-                      : savedOnly
-                        ? 'Try clearing a keyword, category tag, or price limit to see your other saved items.'
-                        : hasActiveFilters
-                          ? 'Try different item keywords, clear a category tag, or adjust the GHS price range.'
-                          : 'Be the first student to post an item for sale on Campus Market.'}
-                  </p>
-                  {savedOnly && activeSavedCount === 0 ? (
                     <button
                       type="button"
                       onClick={() => handleSavedOnlyChange(false)}
-                      className="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors"
+                      aria-pressed={!savedOnly}
+                      className={`min-h-[38px] px-3.5 py-1.5 text-sm rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        !savedOnly
+                          ? 'bg-white text-zinc-950 font-semibold shadow-xs'
+                          : 'text-zinc-600 hover:text-zinc-950 font-medium'
+                      }`}
                     >
-                      Browse All Listings
+                      All Listings
                     </button>
-                  ) : hasActiveFilters ? (
                     <button
                       type="button"
-                      onClick={clearFilters}
-                      className="inline-flex items-center px-4 py-2 text-sm font-medium text-zinc-800 bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors"
+                      onClick={() => handleSavedOnlyChange(true)}
+                      aria-pressed={savedOnly}
+                      className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-sm rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        savedOnly
+                          ? 'bg-white text-zinc-950 font-semibold shadow-xs'
+                          : 'text-zinc-600 hover:text-zinc-950 font-medium'
+                      }`}
                     >
-                      Clear Filters
+                      <Bookmark
+                        className={`w-3.5 h-3.5 ${savedOnly ? 'text-emerald-900 fill-current' : 'text-zinc-600'}`}
+                        aria-hidden="true"
+                      />
+                      <span>Saved</span>
+                      <span className="font-mono text-xs text-zinc-500 tabular-nums">
+                        ({activeSavedCount})
+                      </span>
                     </button>
-                  ) : (
-                    <Link
-                      to="/sell"
-                      className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors"
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label
+                        htmlFor="browse-sort-select"
+                        className="text-xs font-medium text-zinc-600 whitespace-nowrap shrink-0"
+                      >
+                        Sort by
+                      </label>
+                      <div className="relative">
+                        <select
+                          id="browse-sort-select"
+                          aria-label="Sort listings"
+                          value={sortBy}
+                          onChange={(e) => handleSortChange(e.target.value as ListingSortOption)}
+                          className="appearance-none min-h-[42px] pl-3 pr-9 py-2 text-sm font-medium text-zinc-800 bg-white border border-zinc-200 rounded-xl hover:border-zinc-400 focus:outline-none focus:border-zinc-900 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          {LISTING_SORT_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          className="w-4 h-4 text-zinc-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                      aria-expanded={mobileFiltersOpen}
+                      aria-controls="mobile-category-filters"
+                      className="lg:hidden inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[42px] text-sm font-medium text-zinc-800 bg-white border border-zinc-200 rounded-xl hover:bg-zinc-50 transition-colors whitespace-nowrap shrink-0"
                     >
-                      <Plus className="w-4 h-4" aria-hidden="true" />
-                      Post First Listing
-                    </Link>
-                  )}
+                      <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+                      Filters
+                      {activeFilterCount > 0 && (
+                        <span className="font-mono text-xs text-emerald-900 tabular-nums">
+                          ({activeFilterCount})
+                        </span>
+                      )}
+                    </button>
+                  </div>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                  {filteredListings.map((listing) => (
-                    <ListingCard
-                      key={listing.id}
-                      listing={listing}
-                      isFavorite={isFavorite(listing.id)}
-                      favoritePending={isFavoritePending(listing.id)}
-                      onToggleFavorite={(item) => void toggleFavorite(item)}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-zinc-950 min-w-0 break-words">
+                    {resultsHeading}{' '}
+                    <span className="text-sm font-normal text-zinc-500 font-mono tabular-nums">
+                      ({filteredListings.length})
+                    </span>
+                  </h2>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    {savedOnly && (
+                      <Link
+                        to="/saved"
+                        aria-label="Open full Saved Items page"
+                        className="text-xs font-semibold text-emerald-900 hover:underline underline-offset-4 whitespace-nowrap"
+                      >
+                        Manage Saved Items
+                      </Link>
+                    )}
+                    {hasActiveFilters && (
+                      <button
+                        type="button"
+                        onClick={clearFilters}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-900 hover:underline whitespace-nowrap shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {mobileFiltersOpen && (
+                  <div id="mobile-category-filters" className="lg:hidden">
+                    <CategoryFilterSidebar
+                      idPrefix="mobile"
+                      selectedCategories={selectedCategories}
+                      categoryCounts={categoryCounts}
+                      totalMatchingCount={listingsMatchingForCategoryCounts.length}
+                      selectedConditions={selectedConditions}
+                      conditionCounts={conditionCounts}
+                      totalConditionMatchingCount={listingsMatchingForConditionCounts.length}
+                      minPriceGhs={minPriceGhs}
+                      maxPriceGhs={maxPriceGhs}
+                      hasActiveFilters={hasActiveFilters}
+                      onToggleCategory={toggleCategory}
+                      onClearCategories={() => updateSelectedCategories([])}
+                      onToggleCondition={toggleCondition}
+                      onClearConditions={() => updateSelectedConditions([])}
+                      onMinPriceChange={setMinPriceGhs}
+                      onMaxPriceChange={setMaxPriceGhs}
+                      onClearAll={clearFilters}
                     />
-                  ))}
-                </div>
-              )}
-            </section>
+                  </div>
+                )}
+
+                {(trimmedQuery !== '' ||
+                  Boolean(selectedSellerId) ||
+                  selectedCategories.length > 0 ||
+                  selectedConditions.length > 0) && (
+                  <div
+                    className="flex flex-wrap items-center gap-2"
+                    aria-label="Active search, seller, category, and condition filters"
+                  >
+                    {selectedSellerId && (
+                      <button
+                        type="button"
+                        onClick={clearSellerFilter}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors max-w-full"
+                      >
+                        <span className="truncate max-w-[220px]">Seller: {sellerDisplayName}</span>
+                        <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      </button>
+                    )}
+
+                    {trimmedQuery !== '' && (
+                      <button
+                        type="button"
+                        onClick={() => clearSearchQuery(false)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-800 bg-white hover:bg-zinc-100 border border-zinc-200 rounded-lg transition-colors max-w-full"
+                      >
+                        <span className="truncate max-w-[220px]">Keyword: &ldquo;{trimmedQuery}&rdquo;</span>
+                        <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      </button>
+                    )}
+
+                    {selectedCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => toggleCategory(cat)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <span>{CATEGORY_LABEL_MAP[cat]}</span>
+                        <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    ))}
+
+                    {selectedConditions.map((cond) => (
+                      <button
+                        key={cond}
+                        type="button"
+                        onClick={() => toggleCondition(cond)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-800 bg-white hover:bg-zinc-100 border border-zinc-200 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <span>Condition: {CONDITION_LABEL_MAP[cond]}</span>
+                        <X className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {(loadError || favoritesError) && (
+                  <div
+                    className="bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 text-sm"
+                    role="alert"
+                  >
+                    {loadError || favoritesError}
+                  </div>
+                )}
+
+                {loadingListings ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+                    {[1, 2, 3, 4, 5, 6].map((n) => (
+                      <div
+                        key={n}
+                        className="bg-white border border-zinc-200 rounded-xl overflow-hidden animate-pulse"
+                      >
+                        <div className="aspect-[4/3] bg-zinc-200" />
+                        <div className="p-4 space-y-2">
+                          <div className="h-3 w-1/2 bg-zinc-200 rounded" />
+                          <div className="h-4 w-3/4 bg-zinc-200 rounded" />
+                          <div className="h-4 w-1/3 bg-zinc-200 rounded" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredListings.length === 0 ? (
+                  <div className="bg-white border border-zinc-200 rounded-2xl p-8 text-center space-y-3">
+                    <h3 className="text-base font-semibold text-zinc-950">
+                      {savedOnly && activeSavedCount === 0
+                        ? 'No saved items yet'
+                        : savedOnly
+                          ? 'No saved listings match your filters'
+                          : hasActiveFilters
+                            ? 'No listings match your search or filters'
+                            : 'No active listings yet'}
+                    </h3>
+                    <p className="text-sm text-zinc-600 max-w-md mx-auto">
+                      {savedOnly && activeSavedCount === 0
+                        ? 'Tap the bookmark button on any campus listing to save items here and sync them across your devices.'
+                        : savedOnly
+                          ? 'Try clearing a keyword, category tag, or price limit to see your other saved items.'
+                          : hasActiveFilters
+                            ? 'Try different item keywords, clear a category tag, or adjust the GHS price range.'
+                            : 'Be the first student to post an item for sale on Campus Market.'}
+                    </p>
+                    {savedOnly && activeSavedCount === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSavedOnlyChange(false)}
+                        className="inline-flex items-center px-4 py-2 text-sm font-semibold text-white bg-zinc-950 hover:bg-zinc-800 rounded-xl transition-colors"
+                      >
+                        Browse All Listings
+                      </button>
+                    ) : hasActiveFilters ? (
+                      <button
+                        type="button"
+                        onClick={clearFilters}
+                        className="inline-flex items-center px-4 py-2 text-sm font-medium text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-xl transition-colors"
+                      >
+                        Clear Filters
+                      </button>
+                    ) : (
+                      <Link
+                        to="/sell"
+                        className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        Post First Listing
+                      </Link>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+                    {filteredListings.map((listing) => (
+                      <ListingCard
+                        key={listing.id}
+                        listing={listing}
+                        isFavorite={isFavorite(listing.id)}
+                        favoritePending={isFavoritePending(listing.id)}
+                        onToggleFavorite={(item) => void toggleFavorite(item)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Clean Modern Trust Strip */}
+      <section
+        aria-label="Marketplace protections"
+        className="border-t border-zinc-200/80 pt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"
+      >
+        <div className="flex items-start gap-3">
+          <ShieldCheck className="w-5 h-5 text-emerald-900 mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-950">Handover PIN Protection</h3>
+            <p className="text-xs text-zinc-600 mt-0.5 leading-relaxed">
+              Every order generates a private PIN so exchanges complete after in-person inspection.
+            </p>
           </div>
         </div>
-      )}
+        <div className="flex items-start gap-3">
+          <Smartphone className="w-5 h-5 text-emerald-900 mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-950">MoMo &amp; Pay on Meetup</h3>
+            <p className="text-xs text-zinc-600 mt-0.5 leading-relaxed">
+              Pay sellers via Mobile Money or settle in cash/MoMo safely at campus handover.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-start gap-3">
+          <MapPin className="w-5 h-5 text-emerald-900 mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-950">Daylight Campus Spots</h3>
+            <p className="text-xs text-zinc-600 mt-0.5 leading-relaxed">
+              Meet at verified university library and student center pickup points.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-start gap-3">
+          <MessageSquare className="w-5 h-5 text-emerald-900 mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-950">Direct Student Chat</h3>
+            <p className="text-xs text-zinc-600 mt-0.5 leading-relaxed">
+              Negotiate prices and confirm item condition directly before placing an order.
+            </p>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }

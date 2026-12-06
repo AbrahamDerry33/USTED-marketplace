@@ -3,6 +3,7 @@ import { LISTING_CATEGORIES, LISTING_CONDITIONS } from '../config/marketplace';
 import type { ListingCategory, ListingCondition } from '../types/marketplace';
 
 interface CategoryFilterSidebarProps {
+  idPrefix?: string;
   selectedCategories: ListingCategory[];
   categoryCounts: Record<ListingCategory, number>;
   totalMatchingCount: number;
@@ -22,6 +23,7 @@ interface CategoryFilterSidebarProps {
 }
 
 export function CategoryFilterSidebar({
+  idPrefix = 'desktop',
   selectedCategories,
   categoryCounts,
   totalMatchingCount,
@@ -41,6 +43,8 @@ export function CategoryFilterSidebar({
 }: CategoryFilterSidebarProps) {
   const isAllCategoriesSelected = selectedCategories.length === 0;
   const isAnyConditionSelected = selectedConditions.length === 0;
+  const minPriceId = `${idPrefix}-sidebar-min-price`;
+  const maxPriceId = `${idPrefix}-sidebar-max-price`;
 
   return (
     <aside
@@ -71,7 +75,7 @@ export function CategoryFilterSidebar({
           className={`w-full min-h-[44px] lg:min-h-[40px] px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
             isAllCategoriesSelected
               ? 'bg-emerald-50 text-emerald-950 font-semibold'
-              : 'text-zinc-700 hover:bg-stone-100/80 font-medium'
+              : 'text-zinc-700 hover:bg-zinc-100 font-medium'
           }`}
         >
           <span className="truncate">All Categories</span>
@@ -97,7 +101,7 @@ export function CategoryFilterSidebar({
               className={`w-full min-h-[44px] lg:min-h-[40px] px-3 py-2 rounded-lg flex items-center justify-between gap-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
                 isSelected
                   ? 'bg-emerald-50 text-emerald-950 font-semibold'
-                  : 'text-zinc-700 hover:bg-stone-100/80 font-normal'
+                  : 'text-zinc-700 hover:bg-zinc-100 font-normal'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
@@ -106,7 +110,7 @@ export function CategoryFilterSidebar({
                   className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
                     isSelected
                       ? 'bg-emerald-900 border-emerald-900 text-white'
-                      : 'bg-white border-stone-300 text-transparent'
+                      : 'bg-white border-zinc-300 text-transparent'
                   }`}
                 >
                   <Check className="w-3 h-3 stroke-[2.5]" />
@@ -148,7 +152,7 @@ export function CategoryFilterSidebar({
             className={`w-full min-h-[44px] lg:min-h-[40px] px-3 py-2 rounded-lg flex items-center justify-between gap-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
               isAnyConditionSelected
                 ? 'bg-emerald-50 text-emerald-950 font-semibold'
-                : 'text-zinc-700 hover:bg-stone-100/80 font-medium'
+                : 'text-zinc-700 hover:bg-zinc-100 font-medium'
             }`}
           >
             <span className="truncate">Any Condition</span>
@@ -174,7 +178,7 @@ export function CategoryFilterSidebar({
                 className={`w-full min-h-[44px] lg:min-h-[40px] px-3 py-2 rounded-lg flex items-center justify-between gap-2.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
                   isSelected
                     ? 'bg-emerald-50 text-emerald-950 font-semibold'
-                    : 'text-zinc-700 hover:bg-stone-100/80 font-normal'
+                    : 'text-zinc-700 hover:bg-zinc-100 font-normal'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -183,7 +187,7 @@ export function CategoryFilterSidebar({
                     className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
                       isSelected
                         ? 'bg-emerald-900 border-emerald-900 text-white'
-                        : 'bg-white border-stone-300 text-transparent'
+                        : 'bg-white border-zinc-300 text-transparent'
                     }`}
                   >
                     <Check className="w-3 h-3 stroke-[2.5]" />
@@ -208,11 +212,11 @@ export function CategoryFilterSidebar({
         <h3 className="text-sm font-semibold text-zinc-900">Price Range (GHS)</h3>
         <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
           <div>
-            <label htmlFor="sidebar-min-price" className="block text-xs font-medium text-zinc-600 mb-1">
+            <label htmlFor={minPriceId} className="block text-xs font-medium text-zinc-600 mb-1">
               Minimum
             </label>
             <input
-              id="sidebar-min-price"
+              id={minPriceId}
               type="number"
               min="0"
               step="0.01"
@@ -224,11 +228,11 @@ export function CategoryFilterSidebar({
             />
           </div>
           <div>
-            <label htmlFor="sidebar-max-price" className="block text-xs font-medium text-zinc-600 mb-1">
+            <label htmlFor={maxPriceId} className="block text-xs font-medium text-zinc-600 mb-1">
               Maximum
             </label>
             <input
-              id="sidebar-max-price"
+              id={maxPriceId}
               type="number"
               min="0"
               step="0.01"

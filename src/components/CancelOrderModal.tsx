@@ -4,6 +4,7 @@ import {
   MAX_CANCELLATION_NOTE_LENGTH,
   ORDER_CANCELLATION_REASON_OPTIONS,
 } from '../lib/orderCancellation';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { formatGhs } from '../lib/money';
 import type { Order, OrderCancellationReason } from '../types/marketplace';
 
@@ -97,7 +98,7 @@ export function CancelOrderModal({
               Cancel Order
             </h2>
             <p className="text-xs text-zinc-700 truncate">
-              {order.listingTitle} ·{' '}
+              {formatDisplayTitle(order.listingTitle, 'Campus Item')} ·{' '}
               <span className="font-mono font-semibold text-zinc-900">
                 {formatGhs(order.amountPesewas)}
               </span>

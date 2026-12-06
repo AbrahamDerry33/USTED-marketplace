@@ -24,6 +24,7 @@ import {
   summarizeAdCampaigns,
 } from '../lib/boosts';
 import { MOMO_NETWORK_LABEL_MAP, MOMO_NETWORK_OPTIONS } from '../lib/localPayments';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import { formatGhs } from '../lib/money';
 import {
   activateListingBoost,
@@ -168,7 +169,7 @@ export function AdDashboard({
 
       setTransactionId('');
       setFormNotice(
-        `${selectedTier.name} activated for "${selectedListing.title}". Your listing is now live in the Campus Spotlight.`
+        `${selectedTier.name} activated for "${formatDisplayTitle(selectedListing.title)}". Your listing is now live in the Campus Spotlight.`
       );
     } catch (err) {
       setFormError(
@@ -187,10 +188,11 @@ export function AdDashboard({
     setFormNotice('');
     try {
       await setListingBoostStatus(listing.id, nextStatus);
+      const displayTitle = formatDisplayTitle(listing.title);
       setFormNotice(
         nextStatus === 'paused'
-          ? `Spotlight campaign paused for "${listing.title}".`
-          : `Spotlight campaign resumed for "${listing.title}".`
+          ? `Spotlight campaign paused for "${displayTitle}".`
+          : `Spotlight campaign resumed for "${displayTitle}".`
       );
     } catch (err) {
       setFormError(
@@ -384,7 +386,7 @@ export function AdDashboard({
                         : '';
                   return (
                     <option key={item.id} value={item.id}>
-                      {item.title} ({formatGhs(item.pricePesewas)}){statusHint}
+                      {formatDisplayTitle(item.title)} ({formatGhs(item.pricePesewas)}){statusHint}
                     </option>
                   );
                 })}
@@ -599,6 +601,7 @@ export function AdDashboard({
               const canPauseOrResume =
                 item.status === 'active' && (status === 'active' || status === 'paused');
 
+              const displayTitle = formatDisplayTitle(item.title);
               return (
                 <article
                   key={item.id}
@@ -613,7 +616,7 @@ export function AdDashboard({
                       {item.images[0] ? (
                         <img
                           src={item.images[0]}
-                          alt={item.title}
+                          alt={displayTitle}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
@@ -646,7 +649,7 @@ export function AdDashboard({
                           to={`/listings/${item.id}`}
                           className={`text-sm sm:text-base font-semibold text-ink hover:text-forest truncate rounded ${FOCUS_RING_CLASS}`}
                         >
-                          {item.title}
+                          {displayTitle}
                         </Link>
                         <span className="font-mono text-xs font-semibold text-forest tabular-nums">
                           {formatGhs(item.pricePesewas)}

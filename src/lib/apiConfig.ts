@@ -1,4 +1,4 @@
-import { isPrivatePreviewHost } from './mediaValidation';
+import { isPrivatePreviewHost } from './mediaValidation.ts';
 
 /**
  * Helpers for resolving same-origin vs. split-origin Express backend URLs

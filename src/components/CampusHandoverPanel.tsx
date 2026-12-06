@@ -11,6 +11,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
+import { formatDisplayTitle } from '../lib/listingValidation';
 import {
   generateHandoverQrDataUrl,
   isValidHandoverPin,
@@ -332,7 +333,7 @@ export function CampusHandoverPanel({
               </p>
               <Link
                 to={`/listings/${order.listingId}?review=write#listing-reviews`}
-                aria-label={`Rate and review this transaction for ${order.listingTitle}`}
+                aria-label={`Rate and review this transaction for ${formatDisplayTitle(order.listingTitle, 'Campus Item')}`}
                 className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 py-2 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg transition-colors whitespace-nowrap shrink-0 ${FOCUS_RING_CLASS}`}
               >
                 <Star className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

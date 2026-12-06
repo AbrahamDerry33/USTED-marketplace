@@ -26,6 +26,7 @@ import { resolveRenderableMediaUrl } from '../lib/apiConfig';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { uploadImageBatch } from '../lib/imageUpload';
 import {
+  formatDisplayTitle,
   isValidFirestoreId,
   validateImageFiles,
   validateListingForm,
@@ -65,7 +66,7 @@ function mapListingDoc(snapshot: QueryDocumentSnapshot<DocumentData> | { id: str
     sellerId: String(data.sellerId || ''),
     sellerName: String(data.sellerName || 'Seller'),
     sellerVerifiedStudent: Boolean(data.sellerVerifiedStudent),
-    title: String(data.title || ''),
+    title: formatDisplayTitle(String(data.title || '')),
     description: String(data.description || ''),
     pricePesewas: Number(data.pricePesewas || 0),
     category: data.category,

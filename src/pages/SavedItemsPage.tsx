@@ -553,21 +553,21 @@ export function SavedItemsPage() {
                   <div>
                     <Link
                       to={`/listings/${entry.listing.id}`}
-                      aria-label={`View ${statusLabel.toLowerCase()} listing ${entry.listing.title}`}
+                      aria-label={`View ${statusLabel.toLowerCase()} listing ${entry.displayTitle}`}
                       className={`block group ${FOCUS_RING_CLASS}`}
                     >
                       <div className="aspect-[4/3] w-full bg-stone-100 overflow-hidden relative">
                         {entry.listing.images[0] ? (
                           <img
                             src={entry.listing.images[0]}
-                            alt={entry.listing.title}
+                            alt={entry.displayTitle}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover opacity-70 grayscale-[35%]"
                           />
                         ) : (
                           <div className="w-full h-full flex flex-col items-center justify-center text-zinc-500 p-4">
                             <ImageOff className="w-6 h-6 mb-1" aria-hidden="true" />
-                            <span className="text-xs">{entry.listing.title}</span>
+                            <span className="text-xs">{entry.displayTitle}</span>
                           </div>
                         )}
                       </div>
@@ -577,7 +577,7 @@ export function SavedItemsPage() {
                           {statusLabel} · {CATEGORY_LABEL_MAP[entry.listing.category]}
                         </p>
                         <h2 className="text-base font-semibold text-zinc-950 group-hover:text-emerald-900 line-clamp-1">
-                          {entry.listing.title}
+                          {entry.displayTitle}
                         </h2>
                         <div className="flex items-baseline justify-between gap-2 pt-0.5">
                           <span className="font-mono text-sm font-semibold text-zinc-700 tabular-nums">
@@ -594,7 +594,7 @@ export function SavedItemsPage() {
                   <div className="px-4 pb-4 pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
                     <Link
                       to={`/listings/${entry.listing.id}`}
-                      aria-label={`Inspect ${entry.listing.title}`}
+                      aria-label={`Inspect ${entry.displayTitle}`}
                       className={`text-xs font-semibold text-emerald-950 hover:underline rounded py-1 ${FOCUS_RING_CLASS}`}
                     >
                       View Listing
