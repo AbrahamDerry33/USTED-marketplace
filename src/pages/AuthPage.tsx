@@ -1,12 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { CheckCircle2, MailCheck, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Loader2, MailCheck, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  clearPostAuthRedirectPath,
+  persistPostAuthRedirectPath,
+  readPostAuthRedirectPath,
+  sanitizeInternalRedirectPath,
+} from '../lib/googleAuthFlow';
 
 export function AuthPage() {
   const {
     user,
     isVerified,
+    checkingRedirect,
+    googleRedirecting,
+    redirectAuthError,
+    clearRedirectAuthError,
     signIn,
     signInWithGoogle,
     signUp,
@@ -15,7 +25,8 @@ export function AuthPage() {
     signOut,
   } = useAuth();
   const location = useLocation();
-  const redirectTo = (location.state as { from?: string } | null)?.from || '/';
+  const stateFrom = (location.state as { from?: string } | null)?.from;
+  const redirectTo = sanitizeInternalRedirectPath(stateFrom ?? readPostAuthRedirectPath());
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [displayName, setDisplayName] = useState('');
@@ -25,6 +36,17 @@ export function AuthPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googlePending, setGooglePending] = useState(false);
+  const googleTapLockRef = useRef(false);
+
+  const displayError = error || redirectAuthError || '';
+  const isGoogleBusy = checkingRedirect || googleRedirecting || googlePending || submitting;
+
+  useEffect(() => {
+    if (user && isVerified) {
+      clearPostAuthRedirectPath();
+    }
+  }, [user, isVerified]);
 
   if (user && isVerified) {
     return <Navigate to={redirectTo} replace />;
@@ -34,6 +56,7 @@ export function AuthPage() {
     e.preventDefault();
     setError('');
     setNotice('');
+    clearRedirectAuthError();
     setSubmitting(true);
     try {
       if (mode === 'signin') {
@@ -52,6 +75,7 @@ export function AuthPage() {
   const handleCheckVerified = async () => {
     setError('');
     setNotice('');
+    clearRedirectAuthError();
     setSubmitting(true);
     try {
       const ok = await refreshUser();
@@ -68,6 +92,7 @@ export function AuthPage() {
   const handleResend = async () => {
     setError('');
     setNotice('');
+    clearRedirectAuthError();
     setSubmitting(true);
     try {
       await resendVerification();
@@ -80,15 +105,23 @@ export function AuthPage() {
   };
 
   const handleGoogleSignIn = async () => {
+    if (isGoogleBusy || googleTapLockRef.current) return;
+    googleTapLockRef.current = true;
     setError('');
     setNotice('');
-    setSubmitting(true);
+    clearRedirectAuthError();
+    persistPostAuthRedirectPath(redirectTo);
+    setGooglePending(true);
     try {
-      await signInWithGoogle();
+      const outcome = await signInWithGoogle();
+      if (outcome?.status !== 'redirecting') {
+        googleTapLockRef.current = false;
+        setGooglePending(false);
+      }
     } catch (err) {
+      googleTapLockRef.current = false;
+      setGooglePending(false);
       setError(err instanceof Error ? err.message : 'Google sign-in failed.');
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -173,6 +206,7 @@ export function AuthPage() {
               setMode('signin');
               setError('');
               setNotice('');
+              clearRedirectAuthError();
             }}
             className={`py-2 text-xs font-medium rounded-md transition-colors ${
               mode === 'signin' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
@@ -188,6 +222,7 @@ export function AuthPage() {
               setMode('signup');
               setError('');
               setNotice('');
+              clearRedirectAuthError();
             }}
             className={`py-2 text-xs font-medium rounded-md transition-colors ${
               mode === 'signup' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
@@ -271,9 +306,9 @@ export function AuthPage() {
             />
           </div>
 
-          {error && (
+          {displayError && (
             <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert">
-              {error}
+              {displayError}
             </p>
           )}
           {notice && (
@@ -284,7 +319,7 @@ export function AuthPage() {
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || googleRedirecting || googlePending}
             className="w-full py-2.5 px-4 text-sm font-medium text-white bg-emerald-900 hover:bg-emerald-950 rounded-lg disabled:opacity-50 transition-colors"
           >
             {submitting
@@ -305,29 +340,45 @@ export function AuthPage() {
 
         <button
           type="button"
-          disabled={submitting}
+          disabled={isGoogleBusy}
+          aria-busy={isGoogleBusy}
           onClick={handleGoogleSignIn}
-          className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 text-sm font-medium text-zinc-900 bg-white border border-stone-300 hover:bg-stone-50 rounded-lg disabled:opacity-50 transition-colors"
+          className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 text-sm font-medium text-zinc-900 bg-white border border-stone-300 hover:bg-stone-50 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
-          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="#4285F4"
-              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-            />
-          </svg>
-          Continue with Google
+          {isGoogleBusy ? (
+            <>
+              <Loader2 className="w-4 h-4 shrink-0 animate-spin text-emerald-900" aria-hidden="true" />
+              <span>
+                {checkingRedirect
+                  ? 'Checking Google sign-in...'
+                  : googleRedirecting
+                    ? 'Redirecting to Google...'
+                    : 'Signing in with Google...'}
+              </span>
+            </>
+          ) : (
+            <>
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                />
+              </svg>
+              <span>Continue with Google</span>
+            </>
+          )}
         </button>
       </section>
     </main>
