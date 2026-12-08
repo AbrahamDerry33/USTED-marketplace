@@ -10,7 +10,7 @@ export type UploadPurpose = 'listing' | 'receipt';
 const STORAGE_STALL_TIMEOUT_MS = 8000;
 const STORAGE_TOTAL_TIMEOUT_MS = 25000;
 const BACKEND_UPLOAD_TIMEOUT_MS = 45000;
-const MAX_DIMENSION_PX = 1600;
+const MAX_COMPACT_UPLOAD_BYTES = 600 * 1024;
 const COMPRESS_SKIP_BYTES = 200 * 1024;
 
 let storageUnavailableForSession = false;
@@ -23,8 +23,32 @@ export function isStorageUnavailableForSession(): boolean {
   return storageUnavailableForSession;
 }
 
+export function resolveNormalizedImageMimeType(file: Pick<File, 'type' | 'name'>): string {
+  const rawType = (file.type || '').trim().toLowerCase();
+  if (rawType === 'image/jpg') {
+    return 'image/jpeg';
+  }
+  if (rawType) {
+    return rawType;
+  }
+  const lowerName = (file.name || '').trim().toLowerCase();
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  if (lowerName.endsWith('.png')) return 'image/png';
+  if (lowerName.endsWith('.webp')) return 'image/webp';
+  return '';
+}
+
+export function normalizeUploadImageFile(file: File): File {
+  const normalizedType = resolveNormalizedImageMimeType(file);
+  if (!normalizedType || normalizedType === file.type) {
+    return file;
+  }
+  return new File([file], file.name, { type: normalizedType });
+}
+
 export function validateSingleUploadFile(file: File): string | null {
-  if (!ALLOWED_IMAGE_MIME_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
+  const mimeType = resolveNormalizedImageMimeType(file);
+  if (!ALLOWED_IMAGE_MIME_TYPES.includes(mimeType as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
     return `"${file.name}" must be a JPEG, PNG, or WebP image.`;
   }
   if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
@@ -92,20 +116,52 @@ function isStorageFallbackError(error: unknown): boolean {
   );
 }
 
+function isBackendFallbackError(error: unknown): boolean {
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return (
+    message.includes('unreachable') ||
+    message.includes('404') ||
+    message.includes('timed out')
+  );
+}
+
+const COMPRESSION_STEPS = [
+  { maxDim: 1600, quality: 0.82 },
+  { maxDim: 1280, quality: 0.74 },
+  { maxDim: 1024, quality: 0.64 },
+  { maxDim: 800, quality: 0.54 },
+] as const;
+
+function canvasToBlobAsync(
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality?: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 export async function compressImageFile(file: File): Promise<File> {
+  const normalizedFile = normalizeUploadImageFile(file);
   if (
     typeof window === 'undefined' ||
     typeof document === 'undefined' ||
-    file.size <= COMPRESS_SKIP_BYTES ||
-    !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+    normalizedFile.size <= COMPRESS_SKIP_BYTES ||
+    !['image/jpeg', 'image/png', 'image/webp'].includes(normalizedFile.type)
   ) {
-    return file;
+    return normalizedFile;
   }
 
   return new Promise<File>((resolve) => {
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(normalizedFile);
     const img = new Image();
     let settled = false;
+    let bestFile: File = normalizedFile;
 
     const finish = (result: File) => {
       if (settled) return;
@@ -115,54 +171,70 @@ export async function compressImageFile(file: File): Promise<File> {
       resolve(result);
     };
 
-    const timer = setTimeout(() => finish(file), 3000);
+    const timer = setTimeout(() => finish(bestFile), 5000);
 
-    img.onload = () => {
+    img.onload = async () => {
       try {
         const width = img.naturalWidth || img.width;
         const height = img.naturalHeight || img.height;
         if (!width || !height) {
-          finish(file);
+          finish(normalizedFile);
           return;
         }
 
-        const scale = Math.min(1, MAX_DIMENSION_PX / Math.max(width, height));
-        const targetWidth = Math.max(1, Math.round(width * scale));
-        const targetHeight = Math.max(1, Math.round(height * scale));
+        const primaryMime = normalizedFile.type === 'image/png' ? 'image/webp' : normalizedFile.type;
+        const mimeCandidates =
+          primaryMime === 'image/webp' ? ['image/webp', 'image/jpeg'] : [primaryMime, 'image/jpeg'];
 
-        const canvas = document.createElement('canvas');
-        canvas.width = targetWidth;
-        canvas.height = targetHeight;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          finish(file);
-          return;
-        }
+        for (const step of COMPRESSION_STEPS) {
+          if (settled) return;
+          const scale = Math.min(1, step.maxDim / Math.max(width, height));
+          const targetWidth = Math.max(1, Math.round(width * scale));
+          const targetHeight = Math.max(1, Math.round(height * scale));
 
-        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+          const canvas = document.createElement('canvas');
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) break;
 
-        const targetMime = file.type === 'image/png' ? 'image/webp' : file.type;
-        const quality = targetMime === 'image/png' ? undefined : 0.82;
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-        canvas.toBlob(
-          (blob) => {
-            if (!blob || blob.size >= file.size || blob.size <= 0) {
-              finish(file);
+          for (const candidateMime of mimeCandidates) {
+            const blob = await canvasToBlobAsync(canvas, candidateMime, step.quality);
+            if (!blob || blob.size <= 0) continue;
+
+            const actualMime = ALLOWED_IMAGE_MIME_TYPES.includes(
+              blob.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number]
+            )
+              ? blob.type
+              : candidateMime;
+
+            if (blob.size < bestFile.size) {
+              const ext =
+                actualMime === 'image/webp'
+                  ? '.webp'
+                  : actualMime === 'image/png'
+                    ? '.png'
+                    : '.jpg';
+              const baseName = normalizedFile.name.replace(/\.[^.]+$/, '') || 'photo';
+              bestFile = new File([blob], `${baseName}${ext}`, { type: actualMime });
+            }
+
+            if (bestFile.size <= MAX_COMPACT_UPLOAD_BYTES) {
+              finish(bestFile);
               return;
             }
-            const ext = targetMime === 'image/webp' ? '.webp' : targetMime === 'image/png' ? '.png' : '.jpg';
-            const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
-            finish(new File([blob], `${baseName}${ext}`, { type: targetMime }));
-          },
-          targetMime,
-          quality
-        );
+          }
+        }
+
+        finish(bestFile);
       } catch {
-        finish(file);
+        finish(bestFile);
       }
     };
 
-    img.onerror = () => finish(file);
+    img.onerror = () => finish(normalizedFile);
     img.src = objectUrl;
   });
 }
@@ -446,7 +518,7 @@ export async function uploadImageWithFallback(params: {
     params.deps?.preferBackend ??
     (params.purpose === 'listing' && !useEmulators && !params.deps?.uploadStorage);
 
-  const preparedFile = await compress(params.file);
+  const preparedFile = normalizeUploadImageFile(await compress(normalizeUploadImageFile(params.file)));
 
   const ensurePermanentUrl = (rawUrl: string): string => {
     if (!isPermanentHttpsImageUrl(rawUrl)) {
@@ -456,7 +528,27 @@ export async function uploadImageWithFallback(params: {
   };
 
   if (preferBackend) {
-    return ensurePermanentUrl(await uploadBackend(preparedFile, params.purpose, params.onProgress));
+    try {
+      return ensurePermanentUrl(await uploadBackend(preparedFile, params.purpose, params.onProgress));
+    } catch (backendError) {
+      if (
+        !useEmulators &&
+        !storageUnavailableForSession &&
+        isBackendFallbackError(backendError)
+      ) {
+        try {
+          return ensurePermanentUrl(
+            await uploadStorage(preparedFile, params.storagePath, params.onProgress)
+          );
+        } catch (storageError) {
+          if (isStorageFallbackError(storageError)) {
+            storageUnavailableForSession = true;
+          }
+          throw backendError;
+        }
+      }
+      throw backendError;
+    }
   }
 
   if (useEmulators) {

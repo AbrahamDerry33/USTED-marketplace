@@ -636,7 +636,20 @@ export async function updateOrderStatus(
 }
 
 export function validateReceiptFile(file: File): string | null {
-  if (!ALLOWED_RECEIPT_MIME.has(file.type)) {
+  const rawType = (file.type || '').trim().toLowerCase();
+  const normalizedType =
+    rawType === 'image/jpg'
+      ? 'image/jpeg'
+      : rawType ||
+        (file.name.toLowerCase().endsWith('.png')
+          ? 'image/png'
+          : file.name.toLowerCase().endsWith('.webp')
+            ? 'image/webp'
+            : file.name.toLowerCase().endsWith('.jpg') || file.name.toLowerCase().endsWith('.jpeg')
+              ? 'image/jpeg'
+              : '');
+
+  if (!ALLOWED_RECEIPT_MIME.has(normalizedType)) {
     return 'Receipt image must be JPEG, PNG, or WebP.';
   }
   if (file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {

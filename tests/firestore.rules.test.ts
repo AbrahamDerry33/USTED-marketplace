@@ -1257,5 +1257,49 @@ describeWithEmulator('Campus Market Firestore Security Rules (Step 3: Listings &
     await assertSucceeds(getDoc(doc(sellerDb, 'orders', 'ord-post-handover')));
     await assertSucceeds(getDocs(collection(adminDb, 'orders')));
   });
+
+  it('Media Collection: enforces verified uploader, 32-hex ID, immutable blobs, and blocks list scraping', async () => {
+    const userADb = testEnv.authenticatedContext('user-media-a', {
+      email: 'seller@usted.edu.gh',
+      email_verified: true,
+    }).firestore();
+    const userBDb = testEnv.authenticatedContext('user-media-b', {
+      email: 'buyer@gmail.com',
+      email_verified: true,
+    }).firestore();
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+
+    const validId = '0123456789abcdef0123456789abcdef';
+    const validPayload = {
+      id: validId,
+      uploaderId: 'user-media-a',
+      purpose: 'listing',
+      mimeType: 'image/jpeg',
+      sizeBytes: 14,
+      dataBase64: '/9j/4AAQSkZJRgABAQE=',
+      createdAt: serverTimestamp(),
+    };
+
+    // Reject spoofed uploaderId or invalid non-32-hex ID
+    await assertFails(
+      setDoc(doc(userBDb, 'media', validId), validPayload)
+    );
+    await assertFails(
+      setDoc(doc(userADb, 'media', 'short-id'), { ...validPayload, id: 'short-id' })
+    );
+
+    // Verified owner creates immutable media doc with serverTimestamp
+    await assertSucceeds(setDoc(doc(userADb, 'media', validId), validPayload));
+
+    // Public single-doc get works by unguessable 32-hex ID, while collection list is blocked
+    await assertSucceeds(getDoc(doc(anonDb, 'media', validId)));
+    await assertFails(getDocs(collection(userBDb, 'media')));
+
+    // Updates are blocked (write-once) and non-owners cannot delete
+    await assertFails(updateDoc(doc(userADb, 'media', validId), { mimeType: 'image/png' }));
+    await assertFails(deleteDoc(doc(userBDb, 'media', validId)));
+    await assertSucceeds(deleteDoc(doc(userADb, 'media', validId)));
+  });
 });
+
 

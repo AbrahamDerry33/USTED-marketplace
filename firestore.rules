@@ -353,6 +353,23 @@ service cloud.firestore {
         && (!('paystackReference' in existing()) || incoming().paystackReference == existing().paystackReference);
     }
 
+    function isValidMedia(data) {
+      return data.keys().hasAll([
+          'id', 'uploaderId', 'purpose', 'mimeType', 'sizeBytes', 'dataBase64', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uploaderId', 'purpose', 'mimeType', 'sizeBytes', 'dataBase64', 'createdAt'
+        ])
+        && data.id is string && data.id.size() == 32 && data.id.matches('^[a-f0-9]{32}$')
+        && isValidId(data.uploaderId)
+        && data.uploaderId == request.auth.uid
+        && data.purpose in ['listing', 'receipt']
+        && data.mimeType in ['image/jpeg', 'image/png', 'image/webp']
+        && data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 750000
+        && data.dataBase64 is string && data.dataBase64.size() >= 4 && data.dataBase64.size() <= 1000000
+        && data.createdAt is timestamp;
+    }
+
     // --- Admin Registry (Server-managed only) ---
     match /admins/{adminId} {
       allow read, write: if false;
@@ -930,6 +947,30 @@ service cloud.firestore {
         && incoming().body == existing().body
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'readAt']);
+    }
+
+    // --- Serverless Uploaded Media Blobs (Write-once, addressed by unguessable 32-hex ID) ---
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId)
+        && mediaId.size() == 32
+        && mediaId.matches('^[a-f0-9]{32}$');
+
+      allow list: if false;
+
+      allow create: if isValidId(mediaId)
+        && mediaId.size() == 32
+        && mediaId.matches('^[a-f0-9]{32}$')
+        && isVerifiedUser()
+        && !isBannedUser()
+        && isValidMedia(incoming())
+        && incoming().id == mediaId
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(mediaId)
+        && isVerifiedUser()
+        && (existing().uploaderId == request.auth.uid || isAdmin());
     }
   }
 }

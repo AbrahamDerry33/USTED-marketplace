@@ -2,10 +2,19 @@
   command = "npm run build"
   publish = "dist"
 
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
 [template.environment]
   VITE_GOOGLE_MAPS_API_KEY = "Google Maps JavaScript API key for /campus-map"
-  VITE_API_BASE_URL = "Optional HTTPS URL of your hosted server.ts backend (if Firebase Storage is not enabled)"
+  VITE_API_BASE_URL = "Optional HTTPS URL of your hosted server.ts backend (Netlify Functions handles /api/media/* automatically)"
   VITE_SCHOOL_EMAIL_DOMAINS = "Optional comma-separated academic email domains for Verified Student badge"
+
+[[redirects]]
+  from = "/api/media/*"
+  to = "/.netlify/functions/media/:splat"
+  status = 200
 
 [[redirects]]
   from = "/*"

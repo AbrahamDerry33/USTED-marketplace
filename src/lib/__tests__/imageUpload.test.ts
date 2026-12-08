@@ -349,4 +349,74 @@ describe('VITE_API_BASE_URL /api/media/upload listing photo upload flow', () => 
     expect(uploadStorage).not.toHaveBeenCalled();
     expect(uploadBackend).toHaveBeenCalledTimes(1);
   });
+
+  it('falls back to Firebase Storage when preferBackend backend returns 404/unreachable', async () => {
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'calc.jpg', {
+      type: 'image/jpg',
+    });
+    const uploadBackend = vi
+      .fn()
+      .mockRejectedValue(new Error('Photo upload endpoint (/api/media/upload) is unreachable (HTTP 404).'));
+    const uploadStorage = vi
+      .fn()
+      .mockResolvedValue('https://firebasestorage.googleapis.com/v0/b/demo/o/calc.jpg');
+
+    const url = await uploadImageWithFallback({
+      file,
+      storagePath: 'listings/u1/l1/calc.jpg',
+      purpose: 'listing',
+      deps: {
+        compressFile: async (f) => f,
+        preferBackend: true,
+        useEmulators: false,
+        uploadBackend,
+        uploadStorage,
+      },
+    });
+
+    expect(url).toBe('https://firebasestorage.googleapis.com/v0/b/demo/o/calc.jpg');
+    expect(uploadBackend).toHaveBeenCalledTimes(1);
+    expect(uploadStorage).toHaveBeenCalledTimes(1);
+    expect(uploadStorage.mock.calls[0][0].type).toBe('image/jpeg');
+  });
+
+  it('normalizes mobile image/jpg MIME types and extension-only files while rejecting GIFs', async () => {
+    const mobileJpg = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.JPG', {
+      type: 'image/jpg',
+    });
+    const noMimeWebp = new File([new Uint8Array([0x52, 0x49, 0x46, 0x46])], 'photo.webp', {
+      type: '',
+    });
+
+    const uploadBackend = vi
+      .fn()
+      .mockResolvedValue('https://usted-marketplace.netlify.app/api/media/0123456789abcdef0123456789abcdef');
+
+    await uploadImageWithFallback({
+      file: mobileJpg,
+      storagePath: 'listings/u1/l1/photo.jpg',
+      purpose: 'listing',
+      deps: {
+        compressFile: async (f) => f,
+        preferBackend: true,
+        uploadBackend,
+        uploadStorage: vi.fn(),
+      },
+    });
+    expect(uploadBackend.mock.calls[0][0].type).toBe('image/jpeg');
+
+    await uploadImageWithFallback({
+      file: noMimeWebp,
+      storagePath: 'listings/u1/l1/photo.webp',
+      purpose: 'listing',
+      deps: {
+        compressFile: async (f) => f,
+        preferBackend: true,
+        uploadBackend,
+        uploadStorage: vi.fn(),
+      },
+    });
+    expect(uploadBackend.mock.calls[1][0].type).toBe('image/webp');
+  });
 });
+

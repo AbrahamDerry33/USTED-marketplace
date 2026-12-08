@@ -269,6 +269,17 @@ export function isAllowedSchoolEmail(email: string, _allowedDomains: string[] = 
   return isValidEmailAddress(email);
 }
 
+function resolveListingFileMimeType(file: Pick<File, 'type' | 'name'>): string {
+  const rawType = (file.type || '').trim().toLowerCase();
+  if (rawType === 'image/jpg') return 'image/jpeg';
+  if (rawType) return rawType;
+  const lowerName = (file.name || '').trim().toLowerCase();
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg';
+  if (lowerName.endsWith('.png')) return 'image/png';
+  if (lowerName.endsWith('.webp')) return 'image/webp';
+  return '';
+}
+
 export function validateImageFiles(files: File[], existingCount = 0): string | null {
   const total = existingCount + files.length;
   if (total < MIN_LISTING_IMAGES) {
@@ -278,7 +289,8 @@ export function validateImageFiles(files: File[], existingCount = 0): string | n
     return `You can upload up to ${MAX_LISTING_IMAGES} photos per listing.`;
   }
   for (const file of files) {
-    if (!ALLOWED_IMAGE_MIME_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
+    const mimeType = resolveListingFileMimeType(file);
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(mimeType as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
       return `"${file.name}" must be a JPEG, PNG, or WebP image.`;
     }
     if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
