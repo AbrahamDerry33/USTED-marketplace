@@ -10,11 +10,24 @@
   VITE_GOOGLE_MAPS_API_KEY = "Google Maps JavaScript API key for /campus-map"
   VITE_API_BASE_URL = "Optional HTTPS URL of your hosted server.ts backend (Netlify Functions handles /api/media/* automatically)"
   VITE_SCHOOL_EMAIL_DOMAINS = "Optional comma-separated academic email domains for Verified Student badge"
+  VITE_FIREBASE_AUTH_DOMAIN = "Optional custom Firebase Auth domain (e.g. usted-marketplace.netlify.app) when /__/auth/handler is authorized in Google Cloud OAuth"
 
 [[redirects]]
   from = "/api/media/*"
   to = "/.netlify/functions/media/:splat"
   status = 200
+
+[[redirects]]
+  from = "/__/auth/*"
+  to = "https://infinite-mercury-wbcxw.firebaseapp.com/__/auth/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/__/firebase/*"
+  to = "https://infinite-mercury-wbcxw.firebaseapp.com/__/firebase/:splat"
+  status = 200
+  force = true
 
 [[redirects]]
   from = "/*"

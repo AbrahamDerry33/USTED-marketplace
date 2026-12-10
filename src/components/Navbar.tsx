@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { signOut } from 'firebase/auth';
 import {
   Bookmark,
   ChevronDown,
@@ -17,11 +16,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSavedItems } from '../context/SavedItemsContext';
-import { auth } from '../lib/firebase';
 import { NotificationBell } from './NotificationBell';
 
 export function Navbar() {
-  const { user, profile, isVerified } = useAuth();
+  const { user, profile, isVerified, signOut } = useAuth();
   const { savedCount } = useSavedItems();
   const navigate = useNavigate();
   const location = useLocation();
@@ -59,7 +57,7 @@ export function Navbar() {
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
-      await signOut(auth);
+      await signOut();
       setAccountOpen(false);
       setMobileOpen(false);
       navigate('/auth', { replace: true });

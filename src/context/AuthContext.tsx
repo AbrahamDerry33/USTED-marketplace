@@ -14,10 +14,19 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { getConfiguredSchoolDomains } from '../config/marketplace';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  auth,
+  db,
+  getActiveAuthDomain,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
 import {
   authenticateWithGoogleFlow,
+  clearPendingGoogleRedirect,
+  consumePendingGoogleRedirect,
   formatGoogleAuthError,
+  isCrossOriginAuthDomain,
   type GoogleAuthFlowOutcome,
 } from '../lib/googleAuthFlow';
 import {
@@ -27,6 +36,11 @@ import {
 } from '../lib/listingValidation';
 import type { UserPublicProfile } from '../types/marketplace';
 
+export interface GoogleSignInOptions {
+  forcePopupFirst?: boolean;
+  disableRedirectFallback?: boolean;
+}
+
 interface AuthContextValue {
   user: User | null;
   profile: UserPublicProfile | null;
@@ -34,10 +48,12 @@ interface AuthContextValue {
   checkingRedirect: boolean;
   googleRedirecting: boolean;
   redirectAuthError: string | null;
+  redirectBlockedByBrowser: boolean;
   clearRedirectAuthError: () => void;
+  resetGoogleRedirectState: () => void;
   isVerified: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signInWithGoogle: () => Promise<GoogleAuthFlowOutcome>;
+  signInWithGoogle: (options?: GoogleSignInOptions) => Promise<GoogleAuthFlowOutcome>;
   signUp: (params: {
     displayName: string;
     campus: string;
@@ -51,6 +67,7 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const REDIRECT_CHECK_TIMEOUT_MS = 8000;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -60,19 +77,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [checkingRedirect, setCheckingRedirect] = useState(true);
   const [googleRedirecting, setGoogleRedirecting] = useState(false);
   const [redirectAuthError, setRedirectAuthError] = useState<string | null>(null);
+  const [redirectBlockedByBrowser, setRedirectBlockedByBrowser] = useState(false);
   const [lastResendAt, setLastResendAt] = useState(0);
 
   const redirectCheckStartedRef = useRef(false);
   const authStateReadyRef = useRef(false);
   const redirectReadyRef = useRef(false);
+  const latestAuthUserRef = useRef<User | null>(null);
   const googleSignInLockRef = useRef<Promise<GoogleAuthFlowOutcome> | null>(null);
 
   const clearRedirectAuthError = useCallback(() => {
     setRedirectAuthError(null);
+    setRedirectBlockedByBrowser(false);
   }, []);
 
-  const syncLoadingState = useCallback(() => {
-    if (authStateReadyRef.current && redirectReadyRef.current) {
+  const resetGoogleRedirectState = useCallback(() => {
+    googleSignInLockRef.current = null;
+    setGoogleRedirecting(false);
+  }, []);
+
+  const syncLoadingState = useCallback((requireRedirectCheck = false) => {
+    if (authStateReadyRef.current && (!requireRedirectCheck || redirectReadyRef.current)) {
       setLoading(false);
     }
   }, []);
@@ -161,14 +186,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const wasPendingRedirect = consumePendingGoogleRedirect();
 
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       if (!active) return;
+      latestAuthUserRef.current = currentUser;
       setUser(currentUser);
       const verified = Boolean(currentUser?.emailVerified);
       setIsVerified(verified);
 
       if (currentUser && verified) {
+        clearPendingGoogleRedirect();
+        setRedirectBlockedByBrowser(false);
         try {
           await ensureUserProfileDocs(currentUser);
         } catch {
@@ -176,35 +205,70 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         setProfile(null);
+        googleSignInLockRef.current = null;
       }
 
       if (active) {
         authStateReadyRef.current = true;
-        syncLoadingState();
+        syncLoadingState(wasPendingRedirect);
       }
     });
 
     if (!redirectCheckStartedRef.current) {
       redirectCheckStartedRef.current = true;
       void (async () => {
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
         try {
-          const result = await getRedirectResult(auth);
+          const result = await Promise.race([
+            getRedirectResult(auth),
+            new Promise<null>((resolve) => {
+              timeoutId = setTimeout(() => resolve(null), REDIRECT_CHECK_TIMEOUT_MS);
+            }),
+          ]);
           if (result?.user) {
+            clearPendingGoogleRedirect();
+            latestAuthUserRef.current = result.user;
             setUser(result.user);
             const verified = Boolean(result.user.emailVerified);
             setIsVerified(verified);
             setRedirectAuthError(null);
+            setRedirectBlockedByBrowser(false);
             if (verified) {
-              await result.user.getIdToken(true);
-              await ensureUserProfileDocs(result.user);
+              try {
+                await result.user.getIdToken(true);
+                await ensureUserProfileDocs(result.user);
+              } catch {
+                setRedirectAuthError(
+                  'Signed in with Google, but could not load your campus profile yet. Please refresh or try again.'
+                );
+              }
+            }
+          } else if (wasPendingRedirect) {
+            const authWithReady = auth as { authStateReady?: () => Promise<void> };
+            if (typeof authWithReady.authStateReady === 'function') {
+              await authWithReady.authStateReady().catch(() => undefined);
+            }
+            if (!auth.currentUser && !latestAuthUserRef.current) {
+              setRedirectBlockedByBrowser(true);
+              const crossOrigin = isCrossOriginAuthDomain(
+                typeof getActiveAuthDomain === 'function' ? getActiveAuthDomain() : ''
+              );
+              setRedirectAuthError(
+                crossOrigin
+                  ? 'Your mobile browser blocked the cross-site Google sign-in redirect session. Tap "Try Google popup sign-in" below, open this site in Chrome/Safari (not an in-app browser), or sign in with email and password.'
+                  : 'Google sign-in did not complete after returning to the app. Please try again or sign in with email and password.'
+              );
             }
           }
         } catch (error: unknown) {
           setRedirectAuthError(formatGoogleAuthError(error));
         } finally {
+          if (timeoutId !== undefined) {
+            clearTimeout(timeoutId);
+          }
           redirectReadyRef.current = true;
           setCheckingRedirect(false);
-          syncLoadingState();
+          syncLoadingState(wasPendingRedirect);
         }
       })();
     }
@@ -222,16 +286,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     setRedirectAuthError(null);
+    setRedirectBlockedByBrowser(false);
 
+    let cred;
     try {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-      setUser(cred.user);
-      const verified = Boolean(cred.user.emailVerified);
-      setIsVerified(verified);
-      if (verified) {
-        await cred.user.getIdToken(true);
-        await ensureUserProfileDocs(cred.user);
-      }
+      cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
     } catch (error: unknown) {
       const code = (error as { code?: string })?.code;
       if (code === 'auth/too-many-requests') {
@@ -242,12 +301,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           'Email/Password sign-in is disabled in Firebase Console. Enable it under Authentication -> Sign-in method, or use Google Sign-In below.'
         );
       }
+      if (code === 'auth/network-request-failed') {
+        throw new Error('Network error while signing in. Check your connection and try again.');
+      }
       // Generic message: never reveal whether the email exists
       throw new Error('Invalid email or password.');
     }
+
+    latestAuthUserRef.current = cred.user;
+    setUser(cred.user);
+    const verified = Boolean(cred.user.emailVerified);
+    setIsVerified(verified);
+    if (verified) {
+      try {
+        await cred.user.getIdToken(true);
+        await ensureUserProfileDocs(cred.user);
+      } catch {
+        // Profile sync will retry via onAuthStateChanged without misreporting wrong password
+      }
+    }
   };
 
-  const signInWithGoogle = async (): Promise<GoogleAuthFlowOutcome> => {
+  const signInWithGoogle = async (
+    options?: GoogleSignInOptions
+  ): Promise<GoogleAuthFlowOutcome> => {
     if (googleSignInLockRef.current) {
       return googleSignInLockRef.current;
     }
@@ -256,11 +333,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       setRedirectAuthError(null);
+      setRedirectBlockedByBrowser(false);
 
       try {
         const outcome = await authenticateWithGoogleFlow({
           auth,
           provider,
+          forcePopupFirst: options?.forcePopupFirst,
+          disableRedirectFallback: options?.disableRedirectFallback,
           signInWithPopupFn: signInWithPopup,
           signInWithRedirectFn: signInWithRedirect,
           onBeforeRedirect: () => setGoogleRedirecting(true),
@@ -269,12 +349,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (outcome.status === 'signed_in') {
           setGoogleRedirecting(false);
           const { credential } = outcome;
+          latestAuthUserRef.current = credential.user;
           setUser(credential.user);
           const verified = Boolean(credential.user.emailVerified);
           setIsVerified(verified);
           if (verified) {
-            await credential.user.getIdToken(true);
-            await ensureUserProfileDocs(credential.user);
+            try {
+              await credential.user.getIdToken(true);
+              await ensureUserProfileDocs(credential.user);
+            } catch {
+              throw new Error(
+                'Signed in with Google, but could not load your campus profile yet. Please try again.'
+              );
+            }
           }
           googleSignInLockRef.current = null;
         }
@@ -353,11 +440,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = async () => {
     await firebaseSignOut(auth);
     googleSignInLockRef.current = null;
+    latestAuthUserRef.current = null;
+    clearPendingGoogleRedirect();
     setUser(null);
     setIsVerified(false);
     setProfile(null);
     setGoogleRedirecting(false);
     setRedirectAuthError(null);
+    setRedirectBlockedByBrowser(false);
   };
 
   const resendVerification = async () => {
@@ -403,7 +493,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         checkingRedirect,
         googleRedirecting,
         redirectAuthError,
+        redirectBlockedByBrowser,
         clearRedirectAuthError,
+        resetGoogleRedirectState,
         isVerified,
         signIn,
         signInWithGoogle,

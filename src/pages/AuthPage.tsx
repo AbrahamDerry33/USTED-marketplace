@@ -16,7 +16,9 @@ export function AuthPage() {
     checkingRedirect,
     googleRedirecting,
     redirectAuthError,
+    redirectBlockedByBrowser,
     clearRedirectAuthError,
+    resetGoogleRedirectState,
     signIn,
     signInWithGoogle,
     signUp,
@@ -47,6 +49,18 @@ export function AuthPage() {
       clearPostAuthRedirectPath();
     }
   }, [user, isVerified]);
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        googleTapLockRef.current = false;
+        setGooglePending(false);
+        resetGoogleRedirectState();
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, [resetGoogleRedirectState]);
 
   if (user && isVerified) {
     return <Navigate to={redirectTo} replace />;
@@ -104,7 +118,10 @@ export function AuthPage() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (options?: {
+    forcePopupFirst?: boolean;
+    disableRedirectFallback?: boolean;
+  }) => {
     if (isGoogleBusy || googleTapLockRef.current) return;
     googleTapLockRef.current = true;
     setError('');
@@ -113,7 +130,7 @@ export function AuthPage() {
     persistPostAuthRedirectPath(redirectTo);
     setGooglePending(true);
     try {
-      const outcome = await signInWithGoogle();
+      const outcome = await signInWithGoogle(options);
       if (outcome?.status !== 'redirecting') {
         googleTapLockRef.current = false;
         setGooglePending(false);
@@ -307,9 +324,25 @@ export function AuthPage() {
           </div>
 
           {displayError && (
-            <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert">
-              {displayError}
-            </p>
+            <div className="space-y-2">
+              <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert">
+                {displayError}
+              </p>
+              {redirectBlockedByBrowser && !isGoogleBusy && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleGoogleSignIn({
+                      forcePopupFirst: true,
+                      disableRedirectFallback: true,
+                    })
+                  }
+                  className="w-full py-2 px-3 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                >
+                  Try Google popup sign-in
+                </button>
+              )}
+            </div>
           )}
           {notice && (
             <p className="text-sm text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
@@ -342,7 +375,7 @@ export function AuthPage() {
           type="button"
           disabled={isGoogleBusy}
           aria-busy={isGoogleBusy}
-          onClick={handleGoogleSignIn}
+          onClick={() => void handleGoogleSignIn()}
           className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 text-sm font-medium text-zinc-900 bg-white border border-stone-300 hover:bg-stone-50 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {isGoogleBusy ? (

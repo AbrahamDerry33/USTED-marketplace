@@ -5,10 +5,15 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authenticateWithGoogleFlow,
+  clearPendingGoogleRedirect,
   clearPostAuthRedirectPath,
+  consumePendingGoogleRedirect,
   formatGoogleAuthError,
+  hasPendingGoogleRedirect,
+  isCrossOriginAuthDomain,
   isInAppBrowser,
   isMobileBrowser,
+  persistPendingGoogleRedirect,
   persistPostAuthRedirectPath,
   readPostAuthRedirectPath,
   sanitizeInternalRedirectPath,
@@ -41,6 +46,7 @@ const firestoreMocks = vi.hoisted(() => ({
 vi.mock('../firebase', () => ({
   auth: { currentUser: null },
   db: {},
+  getActiveAuthDomain: () => 'infinite-mercury-wbcxw.firebaseapp.com',
   OperationType: {
     CREATE: 'create',
     UPDATE: 'update',
@@ -243,6 +249,54 @@ describe('googleAuthFlow mobile detection & popup/redirect strategy', () => {
       'email and password'
     );
     expect(formatGoogleAuthError({ code: 'auth/network-request-failed' })).toContain('Network error');
+    expect(formatGoogleAuthError(new Error('{"error":"permission-denied"}'))).toContain(
+      'Unable to finish loading your campus profile'
+    );
+  });
+
+  it('tracks pending Google redirect state and detects cross-origin authDomain', () => {
+    clearPendingGoogleRedirect();
+    expect(hasPendingGoogleRedirect()).toBe(false);
+
+    persistPendingGoogleRedirect(1_000_000);
+    expect(hasPendingGoogleRedirect(1_001_000)).toBe(true);
+    expect(hasPendingGoogleRedirect(1_000_000 + 11 * 60 * 1000)).toBe(false);
+
+    persistPendingGoogleRedirect(2_000_000);
+    expect(consumePendingGoogleRedirect(2_005_000)).toBe(true);
+    expect(hasPendingGoogleRedirect(2_005_000)).toBe(false);
+
+    expect(
+      isCrossOriginAuthDomain(
+        'infinite-mercury-wbcxw.firebaseapp.com',
+        'usted-marketplace.netlify.app'
+      )
+    ).toBe(true);
+    expect(
+      isCrossOriginAuthDomain('usted-marketplace.netlify.app', 'usted-marketplace.netlify.app')
+    ).toBe(false);
+    expect(isCrossOriginAuthDomain('infinite-mercury-wbcxw.firebaseapp.com', 'localhost')).toBe(
+      false
+    );
+  });
+
+  it('does not fall back to redirect when disableRedirectFallback is true', async () => {
+    const provider = new GoogleAuthProvider();
+    const fakeAuth = {} as never;
+    const redirectMock = vi.fn();
+
+    await expect(
+      authenticateWithGoogleFlow({
+        auth: fakeAuth,
+        provider,
+        env: { userAgent: 'Mozilla/5.0 (Linux; Android 14) Mobile', maxTouchPoints: 5, innerWidth: 390 },
+        forcePopupFirst: true,
+        disableRedirectFallback: true,
+        signInWithPopupFn: vi.fn().mockRejectedValue({ code: 'auth/popup-blocked' }),
+        signInWithRedirectFn: redirectMock,
+      })
+    ).rejects.toThrow('Sign-in popup was blocked');
+    expect(redirectMock).not.toHaveBeenCalled();
   });
 });
 
@@ -254,6 +308,7 @@ describe('AuthProvider + AuthPage Google redirect lifecycle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearPostAuthRedirectPath();
+    clearPendingGoogleRedirect();
     originalUserAgent = navigator.userAgent;
 
     container = document.createElement('div');
@@ -271,6 +326,7 @@ describe('AuthProvider + AuthPage Google redirect lifecycle', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     await act(async () => {
       root.unmount();
     });
@@ -455,5 +511,123 @@ describe('AuthProvider + AuthPage Google redirect lifecycle', () => {
       'StrongPass123'
     );
     expect(container.textContent).toContain('Home Page');
+  });
+
+  it('surfaces a helpful alert and popup fallback button when browser blocks cross-origin redirect result', async () => {
+    vi.stubGlobal('location', {
+      ...window.location,
+      hostname: 'usted-marketplace.netlify.app',
+      origin: 'https://usted-marketplace.netlify.app',
+      href: 'https://usted-marketplace.netlify.app/auth',
+    });
+    persistPendingGoogleRedirect();
+    firebaseAuthMocks.getRedirectResult.mockResolvedValue(null);
+    firebaseAuthMocks.signInWithPopup.mockResolvedValue({
+      user: {
+        uid: 'uid-popup-recover',
+        email: 'kwame@st.usted.edu.gh',
+        displayName: 'Kwame Mensah',
+        emailVerified: true,
+        getIdToken: vi.fn().mockResolvedValue('fresh-token'),
+      },
+    });
+
+    await renderAuthTree('/auth');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent).toContain('blocked the cross-site Google sign-in redirect session');
+
+    const popupRecoveryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Try Google popup sign-in')
+    ) as HTMLButtonElement | undefined;
+    expect(popupRecoveryBtn).toBeDefined();
+
+    await act(async () => {
+      popupRecoveryBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(firebaseAuthMocks.signInWithPopup).toHaveBeenCalledTimes(1);
+    expect(firebaseAuthMocks.signInWithRedirect).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Home Page');
+  });
+
+  it('unlocks Continue with Google button on pageshow bfcache restore after Android back navigation', async () => {
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari/537.36',
+      configurable: true,
+    });
+    firebaseAuthMocks.signInWithRedirect.mockResolvedValue(undefined);
+
+    await renderAuthTree('/auth');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const googleBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Continue with Google')
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      googleBtn.click();
+      await Promise.resolve();
+    });
+    expect(googleBtn.disabled).toBe(true);
+    expect(googleBtn.textContent).toContain('Redirecting to Google...');
+
+    await act(async () => {
+      const event = new Event('pageshow') as Event & { persisted: boolean };
+      Object.defineProperty(event, 'persisted', { value: true });
+      window.dispatchEvent(event);
+      await Promise.resolve();
+    });
+
+    expect(googleBtn.disabled).toBe(false);
+    expect(googleBtn.textContent).toContain('Continue with Google');
+  });
+
+  it('does not misreport a Firestore profile sync failure as Invalid email or password', async () => {
+    firebaseAuthMocks.signInWithEmailAndPassword.mockResolvedValue({
+      user: {
+        uid: 'uid-email-sync-err',
+        email: 'ama@gmail.com',
+        displayName: 'Ama Boateng',
+        emailVerified: true,
+        getIdToken: vi.fn().mockResolvedValue('token'),
+      },
+    });
+    firestoreMocks.getDoc.mockRejectedValue(new Error('offline'));
+
+    await renderAuthTree('/auth');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const emailInput = container.querySelector('#auth-email') as HTMLInputElement;
+    const passwordInput = container.querySelector('#auth-password') as HTMLInputElement;
+    const form = container.querySelector('form') as HTMLFormElement;
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(emailInput, 'ama@gmail.com');
+      emailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(passwordInput, 'StrongPass123');
+      passwordInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('Home Page');
+    expect(container.textContent).not.toContain('Invalid email or password.');
   });
 });

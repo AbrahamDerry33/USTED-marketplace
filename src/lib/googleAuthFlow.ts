@@ -137,6 +137,9 @@ export function formatGoogleAuthError(error: unknown): string {
     return 'Google sign-in was cancelled before completing.';
   }
   if (error instanceof Error && !code && error.message.trim()) {
+    if (error.message.trim().startsWith('{')) {
+      return 'Unable to finish loading your campus profile right now. Please try again.';
+    }
     return error.message;
   }
   return 'Unable to sign in with Google right now. Please try again.';
@@ -148,6 +151,7 @@ export async function authenticateWithGoogleFlow(params: {
   env?: BrowserDetectionEnv;
   preferRedirect?: boolean;
   forcePopupFirst?: boolean;
+  disableRedirectFallback?: boolean;
   signInWithPopupFn?: (auth: Auth, provider: GoogleAuthProvider) => Promise<UserCredential>;
   signInWithRedirectFn?: (auth: Auth, provider: GoogleAuthProvider) => Promise<void>;
   onBeforeRedirect?: () => void;
@@ -162,21 +166,85 @@ export async function authenticateWithGoogleFlow(params: {
 
   if (useRedirect) {
     params.onBeforeRedirect?.();
-    await signInRedirect(params.auth, params.provider);
-    return { status: 'redirecting' };
+    persistPendingGoogleRedirect();
+    try {
+      await signInRedirect(params.auth, params.provider);
+      return { status: 'redirecting' };
+    } catch (error) {
+      clearPendingGoogleRedirect();
+      throw error;
+    }
   }
 
   try {
     const credential = await signInPopup(params.auth, params.provider);
+    clearPendingGoogleRedirect();
     return { status: 'signed_in', credential };
   } catch (error: unknown) {
-    if (shouldFallbackToRedirectOnPopupError(error, env)) {
+    if (!params.disableRedirectFallback && shouldFallbackToRedirectOnPopupError(error, env)) {
       params.onBeforeRedirect?.();
-      await signInRedirect(params.auth, params.provider);
-      return { status: 'redirecting' };
+      persistPendingGoogleRedirect();
+      try {
+        await signInRedirect(params.auth, params.provider);
+        return { status: 'redirecting' };
+      } catch (redirectError) {
+        clearPendingGoogleRedirect();
+        throw redirectError;
+      }
     }
     throw new Error(formatGoogleAuthError(error));
   }
+}
+
+export const AUTH_REDIRECT_PENDING_AT_KEY = 'campus_market_google_redirect_pending_at';
+const REDIRECT_PENDING_TTL_MS = 10 * 60 * 1000;
+
+export function persistPendingGoogleRedirect(now: number = Date.now()): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(AUTH_REDIRECT_PENDING_AT_KEY, String(now));
+  } catch {
+    // Ignore storage errors in restricted webviews/private browsing
+  }
+}
+
+export function hasPendingGoogleRedirect(now: number = Date.now()): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.sessionStorage.getItem(AUTH_REDIRECT_PENDING_AT_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && ts > 0 && now - ts <= REDIRECT_PENDING_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+export function consumePendingGoogleRedirect(now: number = Date.now()): boolean {
+  const pending = hasPendingGoogleRedirect(now);
+  clearPendingGoogleRedirect();
+  return pending;
+}
+
+export function clearPendingGoogleRedirect(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(AUTH_REDIRECT_PENDING_AT_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function isCrossOriginAuthDomain(
+  authDomain?: string | null,
+  hostname: string | null = typeof window !== 'undefined' ? window.location.hostname : null
+): boolean {
+  if (!authDomain || !hostname) return false;
+  const cleanAuthHost = authDomain.trim().toLowerCase().split(':')[0];
+  const cleanHost = hostname.trim().toLowerCase().split(':')[0];
+  if (!cleanAuthHost || !cleanHost) return false;
+  if (cleanHost === 'localhost' || cleanHost === '127.0.0.1') return false;
+  return cleanAuthHost !== cleanHost;
 }
 
 export function sanitizeInternalRedirectPath(path?: string | null): string {

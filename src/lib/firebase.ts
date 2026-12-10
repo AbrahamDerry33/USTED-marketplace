@@ -12,7 +12,20 @@ import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import { connectStorageEmulator, getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+const configuredAuthDomain =
+  typeof import.meta.env.VITE_FIREBASE_AUTH_DOMAIN === 'string'
+    ? import.meta.env.VITE_FIREBASE_AUTH_DOMAIN.trim()
+    : '';
+
+const resolvedFirebaseConfig = configuredAuthDomain
+  ? { ...firebaseConfig, authDomain: configuredAuthDomain }
+  : firebaseConfig;
+
+export function getActiveAuthDomain(): string {
+  return resolvedFirebaseConfig.authDomain;
+}
+
+const app = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig);
 
 // CRITICAL: Pass firestoreDatabaseId explicitly for AI Studio Enterprise Firestore.
 // Force long-polling in browser runtimes so buffering proxies, campus firewalls,
