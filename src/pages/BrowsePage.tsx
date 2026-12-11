@@ -1,31 +1,27 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
-  Bookmark,
-  ChevronDown,
+  Heart,
+  ImageOff,
   MapPin,
   MessageSquare,
   Plus,
-  Search,
   ShieldCheck,
   SlidersHorizontal,
-  Smartphone,
   X,
 } from 'lucide-react';
-import { CategoryFilterSidebar } from '../components/CategoryFilterSidebar';
 import { ListingCard } from '../components/ListingCard';
 import { SpotlightBillboard } from '../components/SpotlightBillboard';
 import {
   CATEGORY_LABEL_MAP,
   CONDITION_LABEL_MAP,
-  LISTING_CATEGORIES,
-  LISTING_SORT_OPTIONS,
+  LISTING_CONDITIONS,
 } from '../config/marketplace';
 import { useAuth } from '../context/AuthContext';
 import { useFavorites } from '../hooks/useFavorites';
+import { isActiveBoostedListing } from '../lib/boosts';
 import {
-  countListingsByCategory,
   countListingsByCondition,
   filterListings,
   parseCategoryFilterParam,
@@ -48,6 +44,39 @@ import type {
   ListingSortOption,
 } from '../types/marketplace';
 
+interface QuickCategoryOption {
+  id: string;
+  label: string;
+  categories: ListingCategory[];
+}
+
+export const QUICK_CATEGORY_OPTIONS: readonly QuickCategoryOption[] = [
+  { id: 'all', label: 'All', categories: [] },
+  { id: 'textbooks', label: 'Textbooks & Notes', categories: ['textbooks'] },
+  { id: 'electronics', label: 'Electronics', categories: ['electronics'] },
+  {
+    id: 'dorm_furniture',
+    label: 'Dorm & Furniture',
+    categories: ['dorm_essentials', 'hostel_furniture'],
+  },
+  { id: 'fashion', label: 'Fashion', categories: ['clothing'] },
+  { id: 'food_snacks', label: 'Food & Snacks', categories: ['other'] },
+  { id: 'services', label: 'Student Services', categories: ['services'] },
+];
+
+function categoriesMatchOption(
+  selected: ListingCategory[],
+  optionCategories: ListingCategory[]
+): boolean {
+  if (optionCategories.length === 0) {
+    return selected.length === 0;
+  }
+  if (selected.length !== optionCategories.length) {
+    return false;
+  }
+  return optionCategories.every((cat) => selected.includes(cat));
+}
+
 export function BrowsePage() {
   const { user, isVerified, loading: authLoading } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -55,19 +84,15 @@ export function BrowsePage() {
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadingListings, setLoadingListings] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
 
-  const urlQuery = parseSearchQueryParam(searchParams.get('q'));
-  const [queryText, setQueryText] = useState(urlQuery);
   const [minPriceGhs, setMinPriceGhs] = useState('');
   const [maxPriceGhs, setMaxPriceGhs] = useState('');
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [refineOpen, setRefineOpen] = useState(false);
 
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const catalogSectionRef = useRef<HTMLDivElement>(null);
+  const catalogSectionRef = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    setQueryText((current) => (current.trim() === urlQuery.trim() ? current : urlQuery));
-  }, [urlQuery]);
+  const urlQuery = parseSearchQueryParam(searchParams.get('q'));
 
   const {
     favoriteIds,
@@ -129,33 +154,10 @@ export function BrowsePage() {
     setSearchParams(updated, { replace: true });
   };
 
-  const handleQueryChange = (nextValue: string) => {
-    setQueryText(nextValue);
-    const trimmed = nextValue.trim();
-    const updated = new URLSearchParams(searchParams);
-    if (trimmed === '') {
-      updated.delete('q');
-    } else {
-      updated.set('q', trimmed.slice(0, 120));
-    }
-    setSearchParams(updated, { replace: true });
-  };
-
-  const clearSearchQuery = (refocusInput = false) => {
-    setQueryText('');
+  const clearSearchQuery = () => {
     const updated = new URLSearchParams(searchParams);
     updated.delete('q');
     setSearchParams(updated, { replace: true });
-    if (refocusInput) {
-      searchInputRef.current?.focus();
-    }
-  };
-
-  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (catalogSectionRef.current && typeof catalogSectionRef.current.scrollIntoView === 'function') {
-      catalogSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
   };
 
   const updateSelectedCategories = (next: ListingCategory[]) => {
@@ -255,38 +257,15 @@ export function BrowsePage() {
     [listings, favoriteIds]
   );
 
-  const listingsMatchingForCategoryCounts = useMemo(
-    () =>
-      filterListings(listings, {
-        query: queryText,
-        conditions: selectedConditions,
-        sellerId: selectedSellerId,
-        minPriceGhs,
-        maxPriceGhs,
-        onlySaved: savedOnly,
-        favoriteIds,
-      }),
-    [
-      listings,
-      queryText,
-      selectedConditions,
-      selectedSellerId,
-      minPriceGhs,
-      maxPriceGhs,
-      savedOnly,
-      favoriteIds,
-    ]
-  );
-
-  const categoryCounts = useMemo(
-    () => countListingsByCategory(listingsMatchingForCategoryCounts),
-    [listingsMatchingForCategoryCounts]
+  const hasActiveBoosts = useMemo(
+    () => listings.some((item) => item.status === 'active' && isActiveBoostedListing(item)),
+    [listings]
   );
 
   const listingsMatchingForConditionCounts = useMemo(
     () =>
       filterListings(listings, {
-        query: queryText,
+        query: urlQuery,
         categories: selectedCategories,
         sellerId: selectedSellerId,
         minPriceGhs,
@@ -296,7 +275,7 @@ export function BrowsePage() {
       }),
     [
       listings,
-      queryText,
+      urlQuery,
       selectedCategories,
       selectedSellerId,
       minPriceGhs,
@@ -311,45 +290,60 @@ export function BrowsePage() {
     [listingsMatchingForConditionCounts]
   );
 
-  const filteredListings = useMemo(
-    () =>
-      filterListings(listings, {
-        query: queryText,
-        categories: selectedCategories,
-        conditions: selectedConditions,
-        sellerId: selectedSellerId,
-        minPriceGhs,
-        maxPriceGhs,
-        sortBy,
-        onlySaved: savedOnly,
-        favoriteIds,
-      }),
-    [
-      listings,
-      queryText,
-      selectedCategories,
-      selectedConditions,
-      selectedSellerId,
+  const filteredListings = useMemo(() => {
+    const base = filterListings(listings, {
+      query: urlQuery,
+      categories: selectedCategories,
+      conditions: selectedConditions,
+      sellerId: selectedSellerId,
       minPriceGhs,
       maxPriceGhs,
       sortBy,
-      savedOnly,
+      onlySaved: savedOnly,
       favoriteIds,
-    ]
-  );
+    });
 
-  const trimmedQuery = queryText.trim();
+    if (sortBy !== 'newest' || urlQuery.trim() !== '') {
+      return base;
+    }
 
-  const activeFilterCount =
-    selectedCategories.length +
+    const boosted: Listing[] = [];
+    const regular: Listing[] = [];
+    for (const item of base) {
+      if (isActiveBoostedListing(item)) {
+        boosted.push(item);
+      } else {
+        regular.push(item);
+      }
+    }
+    return [...boosted, ...regular];
+  }, [
+    listings,
+    urlQuery,
+    selectedCategories,
+    selectedConditions,
+    selectedSellerId,
+    minPriceGhs,
+    maxPriceGhs,
+    sortBy,
+    savedOnly,
+    favoriteIds,
+  ]);
+
+  const trimmedQuery = urlQuery.trim();
+
+  const activeRefineCount =
     selectedConditions.length +
     (minPriceGhs.trim() !== '' ? 1 : 0) +
     (maxPriceGhs.trim() !== '' ? 1 : 0);
 
-  const hasActiveFilters = trimmedQuery !== '' || Boolean(selectedSellerId) || activeFilterCount > 0;
+  const hasActiveFilters =
+    trimmedQuery !== '' ||
+    Boolean(selectedSellerId) ||
+    selectedCategories.length > 0 ||
+    activeRefineCount > 0;
 
   const clearFilters = () => {
-    setQueryText('');
     setMinPriceGhs('');
     setMaxPriceGhs('');
     const updated = new URLSearchParams(searchParams);
@@ -360,192 +354,132 @@ export function BrowsePage() {
     setSearchParams(updated, { replace: true });
   };
 
+  const scrollToListings = () => {
+    if (catalogSectionRef.current && typeof catalogSectionRef.current.scrollIntoView === 'function') {
+      catalogSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const activeQuickOption = QUICK_CATEGORY_OPTIONS.find((opt) =>
+    categoriesMatchOption(selectedCategories, opt.categories)
+  );
+
   const resultsHeading = (() => {
     if (selectedSellerId) {
       return savedOnly
         ? `Saved listings by ${sellerDisplayName}`
-        : `Active listings by ${sellerDisplayName}`;
+        : `Listings by ${sellerDisplayName}`;
     }
     if (savedOnly) {
-      if (trimmedQuery && selectedCategories.length === 1) {
-        return `Saved ${CATEGORY_LABEL_MAP[selectedCategories[0]]} matching "${trimmedQuery}"`;
-      }
-      if (trimmedQuery) {
-        return `Saved items matching "${trimmedQuery}"`;
-      }
-      if (selectedCategories.length === 1) {
-        return `Saved ${CATEGORY_LABEL_MAP[selectedCategories[0]]}`;
-      }
-      return 'Saved Items';
+      return trimmedQuery ? `Saved items matching "${trimmedQuery}"` : 'Saved Wishlist Items';
     }
-    if (trimmedQuery && selectedCategories.length === 1) {
-      return `${CATEGORY_LABEL_MAP[selectedCategories[0]]} matching "${trimmedQuery}"`;
+    if (trimmedQuery && activeQuickOption && activeQuickOption.id !== 'all') {
+      return `${activeQuickOption.label} matching "${trimmedQuery}"`;
     }
     if (trimmedQuery) {
       return `Results for "${trimmedQuery}"`;
     }
+    if (activeQuickOption && activeQuickOption.id !== 'all') {
+      return activeQuickOption.label;
+    }
     if (selectedCategories.length === 1) {
       return CATEGORY_LABEL_MAP[selectedCategories[0]];
     }
-    return sortBy === 'newest' ? 'New Arrivals' : 'All Listings';
+    return 'Featured & New Arrivals';
   })();
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
-      {/* Modern Editorial Storefront Hero */}
+    <main className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6">
+      {/* 2. Compact Hero Banner */}
       <section
-        aria-label="Storefront hero"
-        className="bg-white border border-zinc-200/80 rounded-2xl overflow-hidden shadow-2xs"
+        aria-label="Campus Market hero banner"
+        className="bg-white border border-stone-200 rounded-2xl overflow-hidden"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-center space-y-5">
-            <p className="text-xs font-medium text-emerald-800 tracking-wide">
-              Student Marketplace · Priced in Ghana Cedis (GHS)
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
+          <div className="lg:col-span-7 px-5 py-5 sm:px-7 sm:py-6 lg:px-8 flex flex-col justify-center space-y-2.5">
+            <p className="text-xs font-medium text-emerald-900 tracking-wide">
+              Verified Student Marketplace · Priced in Ghana Cedis (GH₵)
             </p>
-            <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-zinc-950 text-balance leading-[1.08]">
-              Everything you need for campus life.
+            <h1 className="font-display text-2xl sm:text-3xl lg:text-[2.15rem] font-bold tracking-tight text-zinc-950 text-balance leading-[1.12]">
+              Buy, Sell &amp; Trade Safely on Campus
             </h1>
-            <p className="text-sm sm:text-base text-zinc-600 max-w-xl leading-relaxed">
-              Shop laptops, textbooks, fashion, and dorm essentials from fellow students with Mobile
-              Money pre-payment, campus meetup, and handover PIN protection.
+            <p className="text-sm sm:text-[15px] text-zinc-600 max-w-2xl leading-relaxed">
+              Verified student marketplace for textbooks, gadgets, dorm essentials, and campus
+              services.
             </p>
-
-            {/* Clean Integrated Hero Search */}
-            <form
-              role="search"
-              aria-label="Search campus listings"
-              onSubmit={handleSearchSubmit}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 max-w-xl pt-1"
-            >
-              <div className="relative flex-1 min-w-0">
-                <label htmlFor="browse-header-search" className="sr-only">
-                  Search items by name or keywords
-                </label>
-                <Search
-                  className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={searchInputRef}
-                  id="browse-header-search"
-                  type="text"
-                  inputMode="search"
-                  autoComplete="off"
-                  value={queryText}
-                  onChange={(e) => handleQueryChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && queryText) {
-                      e.preventDefault();
-                      clearSearchQuery(true);
-                    }
-                  }}
-                  placeholder="Search laptops, phones, textbooks, hoodies..."
-                  className="w-full min-h-[46px] pl-10 pr-10 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 bg-zinc-50 border border-zinc-200 rounded-xl focus:outline-none focus:bg-white focus:border-zinc-900 transition-colors"
-                />
-                {queryText && (
-                  <button
-                    type="button"
-                    onClick={() => clearSearchQuery(true)}
-                    aria-label="Clear search"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-8 h-8 rounded-lg text-zinc-500 hover:text-zinc-950 hover:bg-zinc-200/70"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 min-h-[46px] text-sm font-semibold text-white bg-zinc-950 hover:bg-zinc-800 rounded-xl transition-colors whitespace-nowrap shrink-0"
-              >
-                Search
-              </button>
-            </form>
-
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              {isVerified ? (
-                <Link
-                  to="/sell"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors whitespace-nowrap"
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  Post a Listing
-                </Link>
-              ) : (
-                <Link
-                  to="/auth"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors whitespace-nowrap"
-                >
-                  {user ? 'Verify Email' : 'Sign In / Sign Up'}
-                </Link>
-              )}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  if (catalogSectionRef.current) {
-                    catalogSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-zinc-800 bg-zinc-100 hover:bg-zinc-200/80 rounded-xl transition-colors whitespace-nowrap"
+                onClick={scrollToListings}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-5 py-2 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
               >
-                Browse Catalog
+                Browse Listings
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
+              <Link
+                to={isVerified ? '/sell' : '/auth'}
+                state={isVerified ? undefined : { from: '/sell' }}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-5 py-2 text-sm font-semibold text-zinc-900 bg-[#F4F1EA] hover:bg-stone-200/80 border border-stone-200 rounded-xl transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
+              >
+                <Plus className="w-4 h-4 text-emerald-900" aria-hidden="true" />
+                Post an Item
+              </Link>
             </div>
           </div>
 
-          <div className="lg:col-span-5 min-h-[220px] sm:min-h-[280px] lg:min-h-full bg-zinc-100 relative">
-            <img
-              src="/src/assets/images/campus_market_hero_1794902420491.jpg"
-              alt="Laptop, textbooks, and headphones on a university study desk"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
+          <div className="lg:col-span-5 px-4 pb-4 sm:px-6 sm:pb-6 lg:py-5 lg:pl-0 lg:pr-6">
+            <div className="w-full aspect-[4/3] lg:aspect-video rounded-xl overflow-hidden bg-[#F4F1EA] ring-1 ring-emerald-900/15 shadow-xs relative">
+              {!heroImgFailed ? (
+                <img
+                  src="/src/assets/images/ghana_campus_meetup_hero_1796966388739.jpg"
+                  alt="Ghanaian university students smiling on a sunny campus courtyard exchanging a laptop and textbooks during a Mobile Money meetup handover"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroImgFailed(true)}
+                  className="w-full h-full object-cover object-center"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F4F1EA] to-[#E6EFEA] text-emerald-950 p-6 text-center">
+                  <ImageOff className="w-6 h-6 mb-1.5 opacity-70" aria-hidden="true" />
+                  <span className="text-xs font-semibold">Campus Market · Safe Campus Meetup</span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Interactive Quick Category Filter Strip */}
-      {isVerified && (
-        <section aria-label="Quick category filter" className="flex items-center gap-2 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => updateSelectedCategories([])}
-            aria-pressed={selectedCategories.length === 0}
-            className={`px-4 py-2 text-sm font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
-              selectedCategories.length === 0
-                ? 'bg-zinc-950 text-white border-zinc-950'
-                : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 hover:text-zinc-950'
-            }`}
-          >
-            All Categories
-          </button>
-          {LISTING_CATEGORIES.map((cat) => {
-            const active = selectedCategories.length === 1 && selectedCategories[0] === cat.value;
-            return (
-              <button
-                key={cat.value}
-                type="button"
-                onClick={() => updateSelectedCategories(active ? [] : [cat.value])}
-                aria-pressed={active}
-                className={`px-4 py-2 text-sm font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-zinc-950 text-white border-zinc-950'
-                    : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400 hover:text-zinc-950'
-                }`}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </section>
-      )}
+      {/* 3. Quick Category Filter Bar */}
+      <section aria-label="Quick category filter" className="flex items-center gap-2 overflow-x-auto pb-1">
+        {QUICK_CATEGORY_OPTIONS.map((option) => {
+          const active = categoriesMatchOption(selectedCategories, option.categories);
+          return (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() =>
+                updateSelectedCategories(
+                  option.categories.length === 0 ? [] : active ? [] : option.categories
+                )
+              }
+              aria-pressed={active}
+              className={`min-h-[40px] px-4 py-2 text-sm font-medium rounded-full border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 ${
+                active
+                  ? 'bg-emerald-900 text-white border-emerald-900 shadow-2xs'
+                  : 'bg-white text-zinc-700 border-stone-200 hover:border-emerald-900/40 hover:text-emerald-950'
+              }`}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </section>
 
-      {/* Verification Gate for Unverified Visitors */}
+      {/* Verification Gate for Signed-Out / Unverified Visitors */}
       {!authLoading && (!user || !isVerified) && (
         <section
+          id="listings-section"
           ref={catalogSectionRef}
-          className="bg-white border border-zinc-200 rounded-2xl p-8 sm:p-10 text-center space-y-3"
+          className="bg-white border border-stone-200 rounded-2xl p-7 sm:p-10 text-center space-y-3 scroll-mt-24"
         >
           <h2 className="text-xl font-bold text-zinc-950">
             Sign in to browse live campus listings
@@ -553,12 +487,12 @@ export function BrowsePage() {
           <p className="text-sm text-zinc-600 max-w-lg mx-auto leading-relaxed">
             {trimmedQuery
               ? `Sign in and verify your email to search active campus listings matching "${trimmedQuery}".`
-              : 'Create an account with any valid email address and verify your inbox to browse listings, message sellers, save items, and place orders.'}
+              : 'Create an account with your email address to browse live listings, message sellers, save wishlist items, and place orders.'}
           </p>
-          <div className="pt-2">
+          <div className="pt-1">
             <Link
               to="/auth"
-              className="inline-flex items-center px-5 py-2.5 text-sm font-semibold text-white bg-zinc-950 hover:bg-zinc-800 rounded-xl transition-colors"
+              className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors"
             >
               {user ? 'Complete Email Verification' : 'Sign In / Create Account'}
             </Link>
@@ -566,375 +500,395 @@ export function BrowsePage() {
         </section>
       )}
 
-      {/* Spotlight Billboard & Main Product Catalog */}
+      {/* 4. Featured & New Arrivals Grid */}
       {isVerified && (
         <>
-          <SpotlightBillboard
-            listings={listings}
-            loading={loadingListings}
-            onRecordImpression={(listingId) => {
-              void recordSpotlightImpression(listingId);
-            }}
-            onRecordClick={(listingId) => {
-              void recordSpotlightClick(listingId);
-            }}
-          />
+          {hasActiveBoosts && (
+            <SpotlightBillboard
+              listings={listings}
+              loading={loadingListings}
+              onRecordImpression={(listingId) => {
+                void recordSpotlightImpression(listingId);
+              }}
+              onRecordClick={(listingId) => {
+                void recordSpotlightClick(listingId);
+              }}
+            />
+          )}
 
-          <div
+          <section
+            id="listings-section"
             ref={catalogSectionRef}
-            className="flex flex-col lg:flex-row items-start gap-6 lg:gap-8 scroll-mt-20"
+            aria-label="Featured and new arrivals"
+            className="space-y-4 scroll-mt-24"
           >
-            {/* Desktop Sticky Filter Sidebar */}
-            <div className="hidden lg:block w-60 xl:w-64 shrink-0 lg:sticky lg:top-20">
-              <CategoryFilterSidebar
-                idPrefix="desktop"
-                selectedCategories={selectedCategories}
-                categoryCounts={categoryCounts}
-                totalMatchingCount={listingsMatchingForCategoryCounts.length}
-                selectedConditions={selectedConditions}
-                conditionCounts={conditionCounts}
-                totalConditionMatchingCount={listingsMatchingForConditionCounts.length}
-                minPriceGhs={minPriceGhs}
-                maxPriceGhs={maxPriceGhs}
-                hasActiveFilters={hasActiveFilters}
-                onToggleCategory={toggleCategory}
-                onClearCategories={() => updateSelectedCategories([])}
-                onToggleCondition={toggleCondition}
-                onClearConditions={() => updateSelectedConditions([])}
-                onMinPriceChange={setMinPriceGhs}
-                onMaxPriceChange={setMaxPriceGhs}
-                onClearAll={clearFilters}
-              />
-            </div>
+            {/* Section Header & Controls */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <h2 className="font-display text-lg sm:text-xl font-bold text-zinc-950 truncate">
+                  {resultsHeading}
+                </h2>
+                <span className="font-mono text-xs sm:text-sm font-medium text-zinc-500 tabular-nums shrink-0">
+                  ({filteredListings.length})
+                </span>
+              </div>
 
-            {/* Product Grid Column */}
-            <div className="flex-1 min-w-0 w-full space-y-5">
-              <section aria-label="Active listings" className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+                {/* Sort by: Latest / Price: Low to High toggle */}
+                <div className="inline-flex items-center gap-2">
+                  <span className="text-xs font-medium text-zinc-600 whitespace-nowrap">
+                    Sort by:
+                  </span>
                   <div
                     role="group"
-                    aria-label="Browse view"
-                    className="inline-flex items-center p-1 bg-zinc-100 border border-zinc-200/80 rounded-xl shrink-0"
+                    aria-label="Sort listings"
+                    className="inline-flex items-center p-1 bg-stone-100 border border-stone-200 rounded-xl"
                   >
                     <button
                       type="button"
-                      onClick={() => handleSavedOnlyChange(false)}
-                      aria-pressed={!savedOnly}
-                      className={`min-h-[38px] px-3.5 py-1.5 text-sm rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                        !savedOnly
-                          ? 'bg-white text-zinc-950 font-semibold shadow-xs'
-                          : 'text-zinc-600 hover:text-zinc-950 font-medium'
+                      onClick={() => handleSortChange('newest')}
+                      aria-pressed={sortBy === 'newest'}
+                      className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        sortBy === 'newest'
+                          ? 'bg-white text-emerald-950 font-semibold shadow-2xs'
+                          : 'text-zinc-600 hover:text-zinc-950'
                       }`}
                     >
-                      All Listings
+                      Latest
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleSavedOnlyChange(true)}
-                      aria-pressed={savedOnly}
-                      className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 text-sm rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                        savedOnly
-                          ? 'bg-white text-zinc-950 font-semibold shadow-xs'
-                          : 'text-zinc-600 hover:text-zinc-950 font-medium'
+                      onClick={() => handleSortChange('price_asc')}
+                      aria-pressed={sortBy === 'price_asc'}
+                      className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        sortBy === 'price_asc'
+                          ? 'bg-white text-emerald-950 font-semibold shadow-2xs'
+                          : 'text-zinc-600 hover:text-zinc-950'
                       }`}
                     >
-                      <Bookmark
-                        className={`w-3.5 h-3.5 ${savedOnly ? 'text-emerald-900 fill-current' : 'text-zinc-600'}`}
-                        aria-hidden="true"
-                      />
-                      <span>Saved</span>
-                      <span className="font-mono text-xs text-zinc-500 tabular-nums">
-                        ({activeSavedCount})
-                      </span>
+                      Price: Low to High
                     </button>
                   </div>
+                </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
-                    <div className="flex items-center gap-2 shrink-0">
-                      <label
-                        htmlFor="browse-sort-select"
-                        className="text-xs font-medium text-zinc-600 whitespace-nowrap shrink-0"
-                      >
-                        Sort by
-                      </label>
-                      <div className="relative">
-                        <select
-                          id="browse-sort-select"
-                          aria-label="Sort listings"
-                          value={sortBy}
-                          onChange={(e) => handleSortChange(e.target.value as ListingSortOption)}
-                          className="appearance-none min-h-[42px] pl-3 pr-9 py-2 text-sm font-medium text-zinc-800 bg-white border border-zinc-200 rounded-xl hover:border-zinc-400 focus:outline-none focus:border-zinc-900 transition-colors cursor-pointer whitespace-nowrap"
+                {/* Wishlist Quick Toggle */}
+                <button
+                  type="button"
+                  onClick={() => handleSavedOnlyChange(!savedOnly)}
+                  aria-pressed={savedOnly}
+                  className={`inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
+                    savedOnly
+                      ? 'bg-emerald-900 text-white border-emerald-900'
+                      : 'bg-white text-zinc-800 border-stone-200 hover:border-stone-300'
+                  }`}
+                >
+                  <Heart
+                    className={`w-3.5 h-3.5 ${savedOnly ? 'fill-current' : 'text-emerald-900'}`}
+                    aria-hidden="true"
+                  />
+                  <span>Saved</span>
+                  <span className="font-mono tabular-nums">({activeSavedCount})</span>
+                </button>
+
+                {/* Refine Condition & Price Drawer Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setRefineOpen((prev) => !prev)}
+                  aria-expanded={refineOpen}
+                  aria-controls="home-refine-filters"
+                  className={`inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
+                    refineOpen || activeRefineCount > 0
+                      ? 'bg-emerald-50 text-emerald-950 border-emerald-900/30'
+                      : 'bg-white text-zinc-800 border-stone-200 hover:border-stone-300'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Filter</span>
+                  {activeRefineCount > 0 && (
+                    <span className="font-mono tabular-nums">({activeRefineCount})</span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Collapsible Condition & Price Filter Bar */}
+            {refineOpen && (
+              <div
+                id="home-refine-filters"
+                className="bg-white border border-stone-200 rounded-xl p-4 flex flex-col md:flex-row md:items-end justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold text-zinc-800">Condition</span>
+                  <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Condition filter">
+                    {LISTING_CONDITIONS.map((cond) => {
+                      const active = selectedConditions.includes(cond.value);
+                      const count = conditionCounts[cond.value] ?? 0;
+                      return (
+                        <button
+                          key={cond.value}
+                          type="button"
+                          onClick={() => toggleCondition(cond.value)}
+                          aria-pressed={active}
+                          className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-emerald-900 text-white border-emerald-900'
+                              : 'bg-[#FAF9F6] text-zinc-700 border-stone-200 hover:border-stone-300'
+                          }`}
                         >
-                          {LISTING_SORT_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          className="w-4 h-4 text-zinc-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setMobileFiltersOpen((prev) => !prev)}
-                      aria-expanded={mobileFiltersOpen}
-                      aria-controls="mobile-category-filters"
-                      className="lg:hidden inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[42px] text-sm font-medium text-zinc-800 bg-white border border-zinc-200 rounded-xl hover:bg-zinc-50 transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
-                      Filters
-                      {activeFilterCount > 0 && (
-                        <span className="font-mono text-xs text-emerald-900 tabular-nums">
-                          ({activeFilterCount})
-                        </span>
-                      )}
-                    </button>
+                          {cond.label}{' '}
+                          <span className="font-mono opacity-80 tabular-nums">({count})</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold text-zinc-950 min-w-0 break-words">
-                    {resultsHeading}{' '}
-                    <span className="text-sm font-normal text-zinc-500 font-mono tabular-nums">
-                      ({filteredListings.length})
-                    </span>
-                  </h2>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    {savedOnly && (
-                      <Link
-                        to="/saved"
-                        aria-label="Open full Saved Items page"
-                        className="text-xs font-semibold text-emerald-900 hover:underline underline-offset-4 whitespace-nowrap"
-                      >
-                        Manage Saved Items
-                      </Link>
-                    )}
-                    {hasActiveFilters && (
-                      <button
-                        type="button"
-                        onClick={clearFilters}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-emerald-900 hover:underline whitespace-nowrap shrink-0"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
-                        Clear filters
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {mobileFiltersOpen && (
-                  <div id="mobile-category-filters" className="lg:hidden">
-                    <CategoryFilterSidebar
-                      idPrefix="mobile"
-                      selectedCategories={selectedCategories}
-                      categoryCounts={categoryCounts}
-                      totalMatchingCount={listingsMatchingForCategoryCounts.length}
-                      selectedConditions={selectedConditions}
-                      conditionCounts={conditionCounts}
-                      totalConditionMatchingCount={listingsMatchingForConditionCounts.length}
-                      minPriceGhs={minPriceGhs}
-                      maxPriceGhs={maxPriceGhs}
-                      hasActiveFilters={hasActiveFilters}
-                      onToggleCategory={toggleCategory}
-                      onClearCategories={() => updateSelectedCategories([])}
-                      onToggleCondition={toggleCondition}
-                      onClearConditions={() => updateSelectedConditions([])}
-                      onMinPriceChange={setMinPriceGhs}
-                      onMaxPriceChange={setMaxPriceGhs}
-                      onClearAll={clearFilters}
+                <div className="flex flex-wrap items-end gap-3">
+                  <div>
+                    <label htmlFor="refine-min-price" className="block text-xs font-medium text-zinc-600 mb-1">
+                      Min (GH₵)
+                    </label>
+                    <input
+                      id="refine-min-price"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="decimal"
+                      value={minPriceGhs}
+                      onChange={(e) => setMinPriceGhs(e.target.value)}
+                      placeholder="0"
+                      className="w-28 h-9 px-2.5 text-xs bg-white border border-stone-300 rounded-lg font-mono tabular-nums focus:outline-none focus:border-emerald-900"
                     />
                   </div>
-                )}
+                  <div>
+                    <label htmlFor="refine-max-price" className="block text-xs font-medium text-zinc-600 mb-1">
+                      Max (GH₵)
+                    </label>
+                    <input
+                      id="refine-max-price"
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="decimal"
+                      value={maxPriceGhs}
+                      onChange={(e) => setMaxPriceGhs(e.target.value)}
+                      placeholder="5000"
+                      className="w-28 h-9 px-2.5 text-xs bg-white border border-stone-300 rounded-lg font-mono tabular-nums focus:outline-none focus:border-emerald-900"
+                    />
+                  </div>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="h-9 px-3 text-xs font-semibold text-emerald-900 hover:underline whitespace-nowrap"
+                    >
+                      Reset all
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
-                {(trimmedQuery !== '' ||
-                  Boolean(selectedSellerId) ||
-                  selectedCategories.length > 0 ||
-                  selectedConditions.length > 0) && (
-                  <div
-                    className="flex flex-wrap items-center gap-2"
-                    aria-label="Active search, seller, category, and condition filters"
+            {/* Active Filter Summary Chips */}
+            {(trimmedQuery !== '' ||
+              Boolean(selectedSellerId) ||
+              selectedCategories.length > 0 ||
+              selectedConditions.length > 0) && (
+              <div
+                className="flex flex-wrap items-center gap-2"
+                aria-label="Active search and filter tags"
+              >
+                {selectedSellerId && (
+                  <button
+                    type="button"
+                    onClick={clearSellerFilter}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors max-w-full"
                   >
-                    {selectedSellerId && (
-                      <button
-                        type="button"
-                        onClick={clearSellerFilter}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors max-w-full"
-                      >
-                        <span className="truncate max-w-[220px]">Seller: {sellerDisplayName}</span>
-                        <X className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      </button>
-                    )}
-
-                    {trimmedQuery !== '' && (
-                      <button
-                        type="button"
-                        onClick={() => clearSearchQuery(false)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-800 bg-white hover:bg-zinc-100 border border-zinc-200 rounded-lg transition-colors max-w-full"
-                      >
-                        <span className="truncate max-w-[220px]">Keyword: &ldquo;{trimmedQuery}&rdquo;</span>
-                        <X className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      </button>
-                    )}
-
-                    {selectedCategories.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => toggleCategory(cat)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors whitespace-nowrap"
-                      >
-                        <span>{CATEGORY_LABEL_MAP[cat]}</span>
-                        <X className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                    ))}
-
-                    {selectedConditions.map((cond) => (
-                      <button
-                        key={cond}
-                        type="button"
-                        onClick={() => toggleCondition(cond)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-800 bg-white hover:bg-zinc-100 border border-zinc-200 rounded-lg transition-colors whitespace-nowrap"
-                      >
-                        <span>Condition: {CONDITION_LABEL_MAP[cond]}</span>
-                        <X className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                    ))}
-                  </div>
+                    <span className="truncate max-w-[220px]">Seller: {sellerDisplayName}</span>
+                    <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  </button>
                 )}
 
-                {(loadError || favoritesError) && (
-                  <div
-                    className="bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 text-sm"
-                    role="alert"
+                {trimmedQuery !== '' && (
+                  <button
+                    type="button"
+                    onClick={clearSearchQuery}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-800 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg transition-colors max-w-full"
                   >
-                    {loadError || favoritesError}
-                  </div>
+                    <span className="truncate max-w-[220px]">Search: &ldquo;{trimmedQuery}&rdquo;</span>
+                    <X className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  </button>
                 )}
 
-                {loadingListings ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                    {[1, 2, 3, 4, 5, 6].map((n) => (
-                      <div
-                        key={n}
-                        className="bg-white border border-zinc-200 rounded-xl overflow-hidden animate-pulse"
-                      >
-                        <div className="aspect-[4/3] bg-zinc-200" />
-                        <div className="p-4 space-y-2">
-                          <div className="h-3 w-1/2 bg-zinc-200 rounded" />
-                          <div className="h-4 w-3/4 bg-zinc-200 rounded" />
-                          <div className="h-4 w-1/3 bg-zinc-200 rounded" />
-                        </div>
-                      </div>
-                    ))}
+                {selectedCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => toggleCategory(cat)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-900/20 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <span>{CATEGORY_LABEL_MAP[cat]}</span>
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                ))}
+
+                {selectedConditions.map((cond) => (
+                  <button
+                    key={cond}
+                    type="button"
+                    onClick={() => toggleCondition(cond)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-zinc-800 bg-white hover:bg-stone-100 border border-stone-200 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <span>Condition: {CONDITION_LABEL_MAP[cond]}</span>
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-xs font-medium text-emerald-900 hover:underline whitespace-nowrap px-1"
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+
+            {(loadError || favoritesError) && (
+              <div
+                className="bg-red-50 border border-red-200 text-red-800 rounded-xl p-4 text-sm"
+                role="alert"
+              >
+                {loadError || favoritesError}
+              </div>
+            )}
+
+            {/* 4-column Desktop / 2-column Mobile Product Grid */}
+            {loadingListings ? (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                  <div
+                    key={n}
+                    className="bg-white border border-stone-200 rounded-xl overflow-hidden animate-pulse"
+                  >
+                    <div className="aspect-[4/3] bg-stone-200" />
+                    <div className="p-3 sm:p-4 space-y-2">
+                      <div className="h-4 w-1/2 bg-stone-200 rounded" />
+                      <div className="h-4 w-3/4 bg-stone-200 rounded" />
+                      <div className="h-3 w-2/3 bg-stone-200 rounded" />
+                    </div>
                   </div>
-                ) : filteredListings.length === 0 ? (
-                  <div className="bg-white border border-zinc-200 rounded-2xl p-8 text-center space-y-3">
-                    <h3 className="text-base font-semibold text-zinc-950">
-                      {savedOnly && activeSavedCount === 0
-                        ? 'No saved items yet'
-                        : savedOnly
-                          ? 'No saved listings match your filters'
-                          : hasActiveFilters
-                            ? 'No listings match your search or filters'
-                            : 'No active listings yet'}
-                    </h3>
-                    <p className="text-sm text-zinc-600 max-w-md mx-auto">
-                      {savedOnly && activeSavedCount === 0
-                        ? 'Tap the bookmark button on any campus listing to save items here and sync them across your devices.'
-                        : savedOnly
-                          ? 'Try clearing a keyword, category tag, or price limit to see your other saved items.'
-                          : hasActiveFilters
-                            ? 'Try different item keywords, clear a category tag, or adjust the GHS price range.'
-                            : 'Be the first student to post an item for sale on Campus Market.'}
-                    </p>
-                    {savedOnly && activeSavedCount === 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => handleSavedOnlyChange(false)}
-                        className="inline-flex items-center px-4 py-2 text-sm font-semibold text-white bg-zinc-950 hover:bg-zinc-800 rounded-xl transition-colors"
-                      >
-                        Browse All Listings
-                      </button>
-                    ) : hasActiveFilters ? (
-                      <button
-                        type="button"
-                        onClick={clearFilters}
-                        className="inline-flex items-center px-4 py-2 text-sm font-medium text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-xl transition-colors"
-                      >
-                        Clear Filters
-                      </button>
-                    ) : (
-                      <Link
-                        to="/sell"
-                        className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors"
-                      >
-                        <Plus className="w-4 h-4" aria-hidden="true" />
-                        Post First Listing
-                      </Link>
-                    )}
-                  </div>
+                ))}
+              </div>
+            ) : filteredListings.length === 0 ? (
+              <div className="bg-white border border-stone-200 rounded-2xl p-8 text-center space-y-3">
+                <h3 className="text-base font-semibold text-zinc-950">
+                  {savedOnly && activeSavedCount === 0
+                    ? 'No wishlist items saved yet'
+                    : savedOnly
+                      ? 'No saved listings match your filters'
+                      : hasActiveFilters
+                        ? 'No listings match your search or filters'
+                        : 'No active listings yet'}
+                </h3>
+                <p className="text-sm text-zinc-600 max-w-md mx-auto">
+                  {savedOnly && activeSavedCount === 0
+                    ? 'Tap the heart button on any listing to save items to your wishlist.'
+                    : savedOnly
+                      ? 'Try clearing a keyword, category pill, or price limit to view your other saved items.'
+                      : hasActiveFilters
+                        ? 'Try a different keyword, pick All categories, or adjust your price range.'
+                        : 'Be the first student to list an item on Campus Market.'}
+                </p>
+                {savedOnly && activeSavedCount === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSavedOnlyChange(false)}
+                    className="inline-flex items-center px-4 py-2 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors"
+                  >
+                    Browse All Listings
+                  </button>
+                ) : hasActiveFilters ? (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="inline-flex items-center px-4 py-2 text-sm font-medium text-zinc-800 bg-stone-100 hover:bg-stone-200 rounded-xl transition-colors"
+                  >
+                    Clear Filters
+                  </button>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                    {filteredListings.map((listing) => (
-                      <ListingCard
-                        key={listing.id}
-                        listing={listing}
-                        isFavorite={isFavorite(listing.id)}
-                        favoritePending={isFavoritePending(listing.id)}
-                        onToggleFavorite={(item) => void toggleFavorite(item)}
-                      />
-                    ))}
-                  </div>
+                  <Link
+                    to="/sell"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-950 rounded-xl transition-colors"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    Post First Item
+                  </Link>
                 )}
-              </section>
-            </div>
-          </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5">
+                {filteredListings.map((listing) => (
+                  <ListingCard
+                    key={listing.id}
+                    listing={listing}
+                    isFavorite={isFavorite(listing.id)}
+                    favoritePending={isFavoritePending(listing.id)}
+                    onToggleFavorite={(item) => void toggleFavorite(item)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
 
-      {/* Clean Modern Trust Strip */}
+      {/* 5. Campus Safety & Trust Strip (Footer Lead-in) */}
       <section
-        aria-label="Marketplace protections"
-        className="border-t border-zinc-200/80 pt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"
+        aria-label="Campus safety and trust"
+        className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6"
       >
         <div className="flex items-start gap-3">
-          <ShieldCheck className="w-5 h-5 text-emerald-900 mt-0.5 shrink-0" aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200/80 shrink-0"
+          >
+            <ShieldCheck className="w-4 h-4" />
+          </span>
           <div>
-            <h3 className="text-sm font-semibold text-zinc-950">Handover PIN Protection</h3>
+            <h3 className="text-sm font-semibold text-zinc-950">Verified Student Accounts</h3>
             <p className="text-xs text-zinc-600 mt-0.5 leading-relaxed">
-              Every order generates a private PIN so exchanges complete after in-person inspection.
+              Academic email verification highlights trusted campus buyers and sellers.
             </p>
           </div>
         </div>
+
         <div className="flex items-start gap-3">
-          <Smartphone className="w-5 h-5 text-emerald-900 mt-0.5 shrink-0" aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200/80 shrink-0"
+          >
+            <MapPin className="w-4 h-4" />
+          </span>
           <div>
-            <h3 className="text-sm font-semibold text-zinc-950">MoMo &amp; Pay on Meetup</h3>
+            <h3 className="text-sm font-semibold text-zinc-950">Safe On-Campus Meetups</h3>
             <p className="text-xs text-zinc-600 mt-0.5 leading-relaxed">
-              Pay sellers via Mobile Money or settle in cash/MoMo safely at campus handover.
+              Inspect items in person at busy university libraries, halls, and student centers.
             </p>
           </div>
         </div>
+
         <div className="flex items-start gap-3">
-          <MapPin className="w-5 h-5 text-emerald-900 mt-0.5 shrink-0" aria-hidden="true" />
+          <span
+            aria-hidden="true"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200/80 shrink-0"
+          >
+            <MessageSquare className="w-4 h-4" />
+          </span>
           <div>
-            <h3 className="text-sm font-semibold text-zinc-950">Daylight Campus Spots</h3>
+            <h3 className="text-sm font-semibold text-zinc-950">Direct In-App Chat</h3>
             <p className="text-xs text-zinc-600 mt-0.5 leading-relaxed">
-              Meet at verified university library and student center pickup points.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <MessageSquare className="w-5 h-5 text-emerald-900 mt-0.5 shrink-0" aria-hidden="true" />
-          <div>
-            <h3 className="text-sm font-semibold text-zinc-950">Direct Student Chat</h3>
-            <p className="text-xs text-zinc-600 mt-0.5 leading-relaxed">
-              Negotiate prices and confirm item condition directly before placing an order.
+              Message sellers directly to confirm condition, hall pickup, and price before ordering.
             </p>
           </div>
         </div>

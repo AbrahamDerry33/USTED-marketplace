@@ -77,7 +77,7 @@ export default function App() {
       <AuthProvider>
         <SavedItemsProvider>
           <ErrorBoundary>
-          <div className="min-h-screen flex flex-col bg-[#FAFAFA] print:bg-white text-zinc-950">
+          <div className="min-h-screen flex flex-col bg-[#FAF9F6] print:bg-white text-zinc-950">
             {mapsQuotaExceeded && (
               <div className="print:hidden bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
                 <span>
@@ -197,10 +197,10 @@ export default function App() {
                 </Routes>
               </Suspense>
             </div>
-            <footer className="print:hidden border-t border-zinc-200 bg-white py-6 px-4 sm:px-6">
-              <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
+            <footer className="print:hidden border-t border-stone-200 bg-white py-5 px-4 sm:px-6">
+              <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-600">
                 <span>Campus Market · Verified Student-to-Student Marketplace</span>
-                <span>Currency: Ghana Cedis (GHS)</span>
+                <span>Currency: Ghana Cedis (GH₵)</span>
               </div>
             </footer>
           </div>

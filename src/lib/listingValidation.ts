@@ -528,7 +528,7 @@ export function filterListings(listings: Listing[], options: ListingFilterOption
         const categoryLabel = CATEGORY_LABEL_MAP[item.category] ?? item.category;
         const conditionLabel = CONDITION_LABEL_MAP[item.condition] ?? item.condition;
         const haystack =
-          `${item.title} ${item.description} ${item.sellerName} ${categoryLabel} ${conditionLabel} ${item.size ?? ''} ${item.color ?? ''}`.toLowerCase();
+          `${item.title} ${item.description} ${item.sellerName} ${item.pickupNote ?? ''} ${categoryLabel} ${conditionLabel} ${item.size ?? ''} ${item.color ?? ''}`.toLowerCase();
         if (!tokens.every((token) => haystack.includes(token))) {
           return false;
         }

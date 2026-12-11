@@ -43,3 +43,12 @@ export function formatGhs(pesewas: number): string {
   const remainder = pesewas % 100;
   return `GHS ${whole.toLocaleString('en-US')}.${String(remainder).padStart(2, '0')}`;
 }
+
+export function formatCediSymbol(pesewas: number): string {
+  if (!Number.isFinite(pesewas) || !Number.isInteger(pesewas) || pesewas < 0) {
+    return 'GH₵ 0.00';
+  }
+  const whole = Math.floor(pesewas / 100);
+  const remainder = pesewas % 100;
+  return `GH₵ ${whole.toLocaleString('en-US')}.${String(remainder).padStart(2, '0')}`;
+}

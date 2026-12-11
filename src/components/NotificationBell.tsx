@@ -154,18 +154,18 @@ export function NotificationBell() {
         onClick={() => setOpen((prev) => !prev)}
         aria-label={
           unreadCount > 0
-            ? `Notifications, ${unreadCount} unread`
-            : 'Notifications, no unread alerts'
+            ? `Messages and notifications, ${unreadCount} unread`
+            : 'Messages and notifications'
         }
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="relative inline-flex items-center justify-center w-10 h-10 rounded-lg text-zinc-700 hover:bg-stone-200/70 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
+        className="relative inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white border border-stone-200 text-zinc-700 hover:bg-stone-100 hover:text-zinc-950 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
       >
-        <Bell className="w-5 h-5" aria-hidden="true" />
+        <Bell className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
         {unreadCount > 0 && (
           <span
             aria-hidden="true"
-            className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-900 text-white text-[10px] font-semibold leading-[18px] text-center tabular-nums"
+            className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-900 text-white text-[10px] font-semibold leading-[18px] text-center tabular-nums"
           >
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
@@ -175,7 +175,7 @@ export function NotificationBell() {
       {open && (
         <div
           role="dialog"
-          aria-label="Order notifications"
+          aria-label="Messages and notifications"
           className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-white border border-stone-200 rounded-xl shadow-lg z-40 overflow-hidden"
         >
           <div className="px-4 py-3 border-b border-stone-200 flex items-center justify-between gap-3">

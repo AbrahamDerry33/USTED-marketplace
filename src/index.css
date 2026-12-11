@@ -1,33 +1,33 @@
 @import "tailwindcss";
 
 :root {
-  /* Surfaces — Clean Modern Canvas */
-  --bg-canvas: #fafafa;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f4f4f5;
-  --bg-muted: #e4e4e7;
+  /* Surfaces — Warm Alabaster Canvas */
+  --bg-canvas: #FAF9F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F4F1EA;
+  --bg-muted: #E7E5E4;
 
   /* Borders & Dividers */
-  --border-subtle: #e4e4e7;
-  --border-strong: #d4d4d8;
+  --border-subtle: #E7E5E4;
+  --border-strong: #D6D3D1;
 
   /* Typography — Deep Charcoal */
-  --ink-primary: #09090b;
-  --ink-secondary: #52525b;
-  --ink-muted: #71717a;
+  --ink-primary: #18181B;
+  --ink-secondary: #52525B;
+  --ink-muted: #71717A;
 
-  /* Brand — Modern Forest Emerald */
-  --emerald-forest: #064e3b;
-  --emerald-deep: #022c22;
+  /* Brand — Forest Emerald */
+  --emerald-forest: #064E3B;
+  --emerald-deep: #022C22;
   --emerald-mid: #047857;
-  --emerald-soft: #ecfdf5;
-  --emerald-border: #a7f3d0;
+  --emerald-soft: #ECFDF5;
+  --emerald-border: #A7F3D0;
 
   /* Semantic Status */
-  --status-amber-bg: #fffbeb;
-  --status-amber-ink: #92400e;
-  --status-red-bg: #fef2f2;
-  --status-red-ink: #b91c1c;
+  --status-amber-bg: #FFFBEB;
+  --status-amber-ink: #92400E;
+  --status-red-bg: #FEF2F2;
+  --status-red-ink: #B91C1C;
 }
 
 @theme {
@@ -36,32 +36,32 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   /* Surfaces */
-  --color-alabaster: #fafafa;
-  --color-alabaster-subtle: #f4f4f5;
-  --color-alabaster-muted: #e4e4e7;
-  --color-surface: #ffffff;
+  --color-alabaster: #FAF9F6;
+  --color-alabaster-subtle: #F4F1EA;
+  --color-alabaster-muted: #E7E5E4;
+  --color-surface: #FFFFFF;
 
   /* Ink */
-  --color-ink: #09090b;
-  --color-ink-muted: #52525b;
-  --color-ink-subtle: #71717a;
+  --color-ink: #18181B;
+  --color-ink-muted: #52525B;
+  --color-ink-subtle: #71717A;
 
   /* Brand Palette */
-  --color-forest: #064e3b;
-  --color-forest-hover: #022c22;
+  --color-forest: #064E3B;
+  --color-forest-hover: #022C22;
   --color-forest-accent: #047857;
-  --color-forest-tint: #ecfdf5;
-  --color-forest-border: #a7f3d0;
+  --color-forest-tint: #ECFDF5;
+  --color-forest-border: #A7F3D0;
 
   /* Borders */
-  --color-line: #e4e4e7;
-  --color-line-strong: #d4d4d8;
+  --color-line: #E7E5E4;
+  --color-line-strong: #D6D3D1;
 
   /* Status */
-  --color-warning-bg: #fffbeb;
-  --color-warning-ink: #92400e;
-  --color-danger-bg: #fef2f2;
-  --color-danger-ink: #b91c1c;
+  --color-warning-bg: #FFFBEB;
+  --color-warning-ink: #92400E;
+  --color-danger-bg: #FEF2F2;
+  --color-danger-ink: #B91C1C;
 }
 
 @layer base {
